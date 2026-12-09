@@ -43,6 +43,10 @@ input,select{font:16px var(--sans);color:var(--ink)}
 #scr-title{flex-direction:column;overflow-y:auto;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .front{max-width:760px;width:100%;margin:0 auto}
 .mhead{border-bottom:3px double var(--ink);padding-bottom:6px;display:flex;justify-content:space-between;align-items:flex-end;gap:8px;font-size:13px;color:var(--mute)}
+/* 平台的分享 / 评论按钮收进报头右侧（整页没有平台那一行，手机上多出一行给行情） */
+.mright{display:flex;align-items:center;gap:6px}
+.mright claude-share,.mright claude-comment{--claude-height:32px;--claude-radius:8px;--claude-color:var(--ink);--claude-background:transparent;--claude-font-family:var(--sans)}
+@media(max-width:480px){.mhead .pub{display:none}}
 .mname{font:900 clamp(40px,11vw,72px)/1 var(--serif);letter-spacing:.02em;text-align:center;margin:10px 0 4px;color:var(--ink)}
 .mline{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:4px 0;font-size:13px}
 .lead{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px;margin-top:14px}
@@ -265,7 +269,7 @@ table.q tr:active td{background:var(--panel)}
 <div id="app">
 <section id="scr-title" class="scr on">
  <div class="front">
-  <div class="mhead"><span id="t-date">第一版</span><span>交易所出版社</span></div>
+  <div class="mhead"><span id="t-date">第一版</span><span class="mright"><span class="pub">交易所出版社</span><claude-comment></claude-comment><claude-share></claude-share></span></div>
   <h1 class="mname">百日行情</h1>
   <div class="mline"><span>一百个交易日 · 一百万本金</span><span>股票 · 股指期货 · 期权</span></div>
   <div class="lead">
