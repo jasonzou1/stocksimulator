@@ -9,6 +9,21 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
  const errs=[];p.on('pageerror',e=>errs.push(e.message+' @ '+(e.stack||'').split('\n')[1]));p.on('console',m=>{if(m.type()==='error')errs.push('console: '+m.text())});
  await p.goto(FILE);await p.waitForTimeout(400);
  ok(await p.isVisible('#scr-title'),'标题屏可见');
+ // ⑪ 像素字：页面里每个非 ASCII 字都在嵌进去的子集里（covered），或者明说了走后备字体（fallback）；改了文案没重跑 assets/tools/font.py 就红。
+ //    还要真的加载成功（data: 字体解码失败时页面照样能跑，只是全退回系统字，肉眼不容易发现）
+ {const src=require('fs').readFileSync(FILE.replace(/^file:\/\//,''),'utf8');const blk=/<style id="pxfont"[^>]*>([\s\S]*?)<\/style>/.exec(src);
+  const line=k=>{const m=blk&&new RegExp('/\\* '+k+':(.*?) \\*/').exec(blk[1]);return m?m[1]:null};
+  const cov=line('covered'),fb=line('fallback');ok(cov!==null&&fb!==null,'嵌了像素字体，带 covered / fallback 两行');
+  const rest=src.replace(/<style id="pxfont"[^>]*>[\s\S]*?<\/style>/,'');const known=new Set([...(cov||'')+(fb||'')]);
+  const lack=[...new Set([...rest].filter(c=>c.codePointAt(0)>126&&!known.has(c)))];ok(!lack.length,'页面里的字都在像素字子集里（缺 '+lack.join('')+'，重跑 assets/tools/font.py）');
+  const ld=await p.evaluate(async()=>{await document.fonts.ready;return[...document.fonts].filter(f=>f.family.replace(/["']/g,'')==='BRI Pixel').map(f=>f.status)});
+  ok(ld.length&&ld.every(s=>s==='loaded'),'像素字体加载成功：'+JSON.stringify(ld))}
+ // ⑫ 图集：页面上每个 .spr 都对上了图集里的一格（类名拼错了就是一块透明，不报错）；代码里按名字拼出来的图标也逐个核一遍
+ const sprBad=()=>p.evaluate(()=>{const bad=[];for(const e of document.querySelectorAll('.spr')){if(!e.getClientRects().length)continue;if(!getComputedStyle(e).getPropertyValue('--x').trim())bad.push(e.className)}
+  const A=__bri.ART,names=[...Object.values(A.ERA_IC).map(n=>'ic-'+n),...Object.keys(A.TOAST_T).map(n=>'ic-'+n),...Object.values(A.END_PET).map(n=>'pt-'+n),...Object.keys(A.PET_SAY).map(n=>'pt-'+n),...A.TITLE_POSE.map(n=>'pt-'+n),...__bri.RIVALS.map(r=>'hd-'+r.id),'hd-me'];
+  const t=document.createElement('i');document.body.appendChild(t);for(const n of names){t.className='spr '+n;if(!getComputedStyle(t).getPropertyValue('--x').trim())bad.push(n)}t.remove();return[...new Set(bad)]});
+ {const sb=await sprBad();ok(!sb.length,'图集：标题屏和代码里用到的图标都在图集里 '+sb.join(' '))}
+ {const fav=await p.getAttribute('#favicon','href');ok(/^data:image\/png;base64,/.test(fav||''),'favicon 是嵌进去的像素头像')}
  // ① 决定性：同种子同市场
  const det=await p.evaluate(()=>{const B=__bri;const h=M=>{let s=0;for(let i=0;i<=M.N;i++){const a=M.px[i];for(let k=0;k<a.length;k+=7)s=(s*31+Math.round(a[k]*1000))%1e9}return s+':'+M.news.length};
   const out=[];for(const e of B.ERAS){out.push(h(B.genMarket(4242,e.id,'normal'))===h(B.genMarket(4242,e.id,'normal')))}return out});
@@ -65,7 +80,8 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
  }
  const end=await p.evaluate(()=>{const G=__bri.G;return{over:G.over,day:G.day,res:G.result,trades:G.trades.length,liqs:G.liqs}});
  ok(end.over,'对局结束');ok(end.res&&Number.isFinite(end.res.fin)&&Number.isFinite(end.res.ret),'结算结果有限');
- ok(await p.isVisible('#scr-end'),'结算屏可见');console.log('  机器人：',end.day,'天',end.trades,'笔成交','收益',end.res&&end.res.ret.toFixed(3),'强平',end.liqs);
+ ok(await p.isVisible('#scr-end'),'结算屏可见');
+ {const sb=await sprBad();ok(!sb.length,'图集：结算屏的图都在 '+sb.join(' '))}console.log('  机器人：',end.day,'天',end.trades,'笔成交','收益',end.res&&end.res.ret.toFixed(3),'强平',end.liqs);
  // ⑥ 强平：满仓期货后把现金打穿
  const liq=await p.evaluate(()=>{const B=__bri;B.startGame(777,'crisis','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);
   const e=B.listedFut()[0];let n=1;while(B.tradeFut(e,1).ok)n++;const before=B.G.liqs;B.G.cash-=B.G.cash*0.9;B.step();return{n,liq:B.G.liqs-before,rr:B.riskRatio(),over:B.G.over}});
@@ -98,6 +114,12 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
  await p.click('#tabs [data-tab=opt]');await p.click('.tb tbody tr:nth-child(3) td:first-child button');await p.waitForSelector('#sheet.on');
  d=await dupIds();em=await emptyCells();ok(!d.length,'期权下单：没有重复 id '+d);ok(!em.length,'期权下单：格子都有数 '+em);await p.click('#sheet .x');
  ok(/%/.test(await p.textContent('#ov-s')),'关掉期权面板后，T 型报价头上的标的涨跌幅还在');
+// ⑬ 桌宠：今天跌 4% 是哭脸、涨 4% 是开心，换表情时冒一句话；结束时别把账户状态弄乱
+ const pet=await p.evaluate(()=>{const B=__bri,G=B.G,$=s=>document.querySelector(s);const keep=G.eq[G.day-1],cl=G.closed;G.closed=false;const eq=B.equity();
+  G.eq[G.day-1]=eq/0.95;B.UI.tick();const a=$('#g-pet').className,say=$('#g-say').classList.contains('on')&&$('#g-say').textContent.trim().length>0;
+  G.eq[G.day-1]=eq/1.05;B.UI.tick();const b=$('#g-pet').className;G.eq[G.day-1]=keep;G.closed=cl;B.UI.tick();return{a,b,say}});
+ ok(/\bpt-cry\b/.test(pet.a),'今天跌 5%：桌宠哭脸 '+pet.a);ok(/\bpt-joy\b/.test(pet.b),'今天涨 5%：桌宠开心 '+pet.b);ok(pet.say,'桌宠换表情时说一句话');
+ {const sb=await sprBad();ok(!sb.length,'图集：游戏屏的图都在 '+sb.join(' '))}
  const tk=await p.$$eval('#g-ticker i',a=>a.map(e=>e.textContent));ok(tk.length===2&&tk[0]&&tk[0]===tk[1],'跑马灯两份同样的字');
  ok(errs.length===0,'没有页面错误：'+errs.slice(0,5).join(' | '));
  await b.close();
