@@ -1277,7 +1277,8 @@ function spark(vals,pc){if(vals.length<2)return'';let lo=Math.min(pc,...vals),hi
 const UI={tab:'market',sel:null,chartMode:'intra',fsel:null,ou:null,oe:null,nf:'all',cross:null,quiet:false,stopSkip:false,queue:[],unread:0,sortK:null};
 const ICON={play:'<path d="M7 4l13 8-13 8z"/>',pause:'<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>'};
 UI.playBtn=()=>{const b=$('#b-play');if(!b)return;$('#i-play').innerHTML=playing?ICON.pause:ICON.play;b.classList.toggle('on',playing);$('#b-speed').textContent=SPEEDS[SET.speed].n};
-function toast(html,ms=3200){if(UI.quiet||G&&G.over)return;const box=$('#toasts');while(box.children.length>=3)box.firstChild.remove();const d=document.createElement('div');d.className='toast';d.innerHTML=html;box.appendChild(d);setTimeout(()=>d.remove(),ms)}
+// 一局结束后只放玩家自己点出来的提示（force），最后一天的新闻浮层不许盖在结算页上
+function toast(html,ms=3200,force){if(UI.quiet||G&&G.over&&!force)return;const box=$('#toasts');while(box.children.length>=3)box.firstChild.remove();const d=document.createElement('div');d.className='toast';d.innerHTML=html;box.appendChild(d);setTimeout(()=>d.remove(),ms)}
 function vib(ms){if(SET.vib)try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}}
 /* 模态框 */
 let modalCb=null;
@@ -1644,7 +1645,7 @@ document.addEventListener('click',ev=>{const el=ev.target.closest('[data-act]');
  case'home':closeModal();if(G&&!G.over)saveGame();initTitle();break;
  case'quit':confirmBox('提前结算本局？','按当前总资产计算评级，之后无法继续这一局。','结算',()=>{endGame()});break;
  case'share':{const r=G&&G.result;if(!r)break;const g=r.broke?'F':gradeOf(r.ret)[1];const txt=`百日行情｜${ERA[r.era].name}｜${DIFF[r.diff].n}${r.daily?'｜每日挑战 '+todayStr():''}｜收益 ${pct(r.ret,1)}（综指 ${pct(r.iret,1)}）｜评级 ${g}｜种子 ${r.seed}`;
-  const ok=()=>toast('战报已复制');try{navigator.clipboard.writeText(txt).then(ok,()=>modal(`<h3>战报</h3><p style="user-select:all">${esc(txt)}</p><div class="acts"><span></span><button class="btn ink" data-act="mclose">关闭</button></div>`))}catch(e){modal(`<h3>战报</h3><p style="user-select:all">${esc(txt)}</p><div class="acts"><span></span><button class="btn ink" data-act="mclose">关闭</button></div>`)}break}
+  const ok=()=>toast('战报已复制',2200,1);try{navigator.clipboard.writeText(txt).then(ok,()=>modal(`<h3>战报</h3><p style="user-select:all">${esc(txt)}</p><div class="acts"><span></span><button class="btn ink" data-act="mclose">关闭</button></div>`))}catch(e){modal(`<h3>战报</h3><p style="user-select:all">${esc(txt)}</p><div class="acts"><span></span><button class="btn ink" data-act="mclose">关闭</button></div>`)}break}
  case'mclose':closeModal();break;
  case'myes':{const cb=UI.onYes;UI.onYes=null;closeModal();cb&&cb();break}
  case'menu':if(playing)setPlay(false);menuBox();break;
