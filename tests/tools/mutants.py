@@ -1,0 +1,136 @@
+# 验门的牙：拿改坏的副本跑 smoke.js，每个变异都要退出 1、而且红的是预期那一条。
+# 不是门（跑一遍要几十分钟），是「这道门真的会红」的复现命令。改了游戏代码以后，有的变异对不上原文了会报「对不上」——
+# 那一条要么照新代码改一下，要么删掉，别让它悄悄跳过。
+#
+# 跑法（在仓库根目录）：
+#   python3 tests/tools/mutants.py              # 全部
+#   python3 tests/tools/mutants.py orders       # 一批（base / grade / orders / rogue / client）
+#   python3 tests/tools/mutants.py lmtpx gap    # 按名字挑
+# 环境变量：NODE（node 可执行文件，默认 node）、NODE_PATH（playwright 所在的 node_modules）、JOBS（并行几个，默认 4）。
+# 四个一起跑时电脑慢，门里点按钮偶尔会超时；报 BAD 的那几个单独再跑一遍再下结论。
+import os, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+SRC = os.path.join(ROOT, 'index.html')
+GATE = os.path.join(ROOT, 'tests', 'smoke.js')
+NODE = os.environ.get('NODE', 'node')
+JOBS = int(os.environ.get('JOBS', '4'))
+
+# (批次, 名字, [(原文, 改成)], 预期红的那一行里有的字)
+M = []
+def add(batch, name, pairs, want):
+    M.append((batch, name, pairs if isinstance(pairs, list) else [pairs], want))
+
+# ---- base：美股规则、声音、颜色 ----
+add('base', 'luld', ("if(store&&!reopen&&Math.abs(L[i]-D[i])>=LULD_LOG)", "if(false)"), 'LULD')
+add('base', 'mwcb', ("const MWCB=[.07,.13,.2];", "const MWCB=[.5,.6,.7];"), '没熔断')
+add('base', 'sfxname', ("ping:(s,at)=>", "pingx:(s,at)=>"), '音效名都在音效表里')
+add('base', 'color', (":root.cn{--up:var(--red);--dn:var(--green)", ":root.cn{--up:var(--green);--dn:var(--red)"), '切到 A 股习惯')
+add('base', 'physical', ("if(o.u===M.N||iv<.01){G.cash+=o.q*iv*MULT;", "if(true){G.cash+=o.q*iv*MULT;"), '自动行权')
+add('base', 'ahspread', ("AH_SPREAD=.004", "AH_SPREAD=0"), '盘后按盘后价')
+add('base', 'borrow', ("const noBorrow=i=>i<M.N&&M.stocks[i].si>.33;", "const noBorrow=i=>false;"), '借不到券')
+add('base', 'cbblock', ("if(!G.closed&&mktHalted())return'全市场熔断，暂停交易';", ""), '熔断期间下单被拒')
+add('base', 'silent', ("g.gain.linearRampToValueAtTime(v,t+.006)", "g.gain.linearRampToValueAtTime(0,t+.006)"), '听得见')
+
+# ---- grade：评级、风控条、周任务、技能（第一版） ----
+add('grade', 'ddlines', ("const DD_LINES=[.05,.15,.3]", "const DD_LINES=[.1,.2,.3]"), '多回撤 16 个点降两档')
+add('grade', 'bonus', ("if(o.mmdd>=.04&&o.mdd<=o.mmdd/2&&o.ret>=Math.max(0,o.iret))steps.push", "if(false)steps.push"), '升一档')
+add('grade', 'starstep', ("STAR_STEP=8", "STAR_STEP=4"), '7 颗星不升')
+add('grade', 'starmax', ("STAR_MAX=2", "STAR_MAX=9"), '最多升两档')
+add('grade', 'liq', ("if(o.liqs)steps.push({t:'被强平过',s:1});", ""), '强平降一档')
+add('grade', 'shield', ("DD_LINES.filter(x=>ex>=x).length-(o.shield?1:0)", "DD_LINES.filter(x=>ex>=x).length"), '风控豁免')
+add('grade', 'clamp', ("return{g:GRADES[clamp(base+steps.reduce((a,x)=>a+x.s,0),0,GRADES.length-1)],base,steps}", "return{g:GRADES[base+steps.reduce((a,x)=>a+x.s,0)]||['','?'],base,steps}"), '最低就是 F')
+add('grade', 'starsgive', ("let st=ok?def.s:0,intel=0;", "let st=ok?0:def.s,intel=0;"), '现金为王完成')
+add('grade', 'mischk', ("chk:()=>holdings().cash>=.3", "chk:()=>holdings().cash>=1.3"), '现金为王完成')
+add('grade', 'pickmis', ("case'pickmis':if(G){setMission(ds.id);", "case'pickmis':if(G){"), '点哪张卡下周就是哪个任务')
+add('grade', 'perkq', ("if(G.perkPend>0)queueModal(showPerk);else if(G.evPend)", "if(false)queueModal(showPerk);else if(G.evPend)"), '周报关掉接着弹技能')
+add('grade', 'vip', ("G.perks.vip?.5:1", "G.perks.vip?.8:1"), '佣金、借券费减半')
+add('grade', 'pips', ("const c=k<rk.lost?'lost':k<rk.live?'near':'';", "const c=k<rk.lost?'x':k<rk.live?'near':'';"), '没被撑大')
+add('grade', 'cashnet', ("cash:(G.cash-stockSides()[1])/eq", "cash:G.cash/eq"), '不够「现金为王」')
+add('grade', 'resume', ("if(!G.wm)queueModal(()=>showWeekly(null));else nextPick()", "nextPick()"), '读档回来没有任务')
+# 结算屏三道保险一起拿掉（技能窗自己的 G.over 判断、弹窗链 nextPick 的 G.over 判断、结算前先清回调），单拿一道另外的还兜得住
+add('grade', 'endq', [("function showPerk(){if(G.over)return;", "function showPerk(){"), ("function nextPick(){if(G.over)return;", "function nextPick(){"), ("UI.end=res=>{closeSheet();UI.mq=[];modalCb=null;closeModal();", "UI.end=res=>{closeSheet();closeModal();")], '结算屏上不弹技能窗')
+
+# ---- orders：挂单、速度 ----
+add('orders', 'lmtpx', ("if(o.type==='lmt'){const mk=o.k==='f'?roundTo(p+o.side*.25,.25):p;px=jump?(o.side>0?Math.min(mk,o.px):Math.max(mk,o.px)):o.px}", "if(false){}"), '盘中穿过按限价成交')
+add('orders', 'gap', ("const jump=gap||o.fz;", "const jump=false;"), '开盘跳空')
+add('orders', 'ro', ("if(o.ro){if(pos*o.side>=0){UI.filled(o,null,'仓位已经没了');continue}q=Math.min(q,Math.abs(pos))}", ""), '平仓单：仓位没了就撤掉')
+add('orders', 'frozen', ("return stHalted(o.i)||luld(o.i)}", "return stHalted(o.i)}"), '个股暂停期间不成交')
+add('orders', 'fzplace', ("if(ordFrozen(o))o.fz=1;", ""), '个股暂停期间不成交')
+add('orders', 'expiry', ("for(const o of G.orders.filter(o=>o.k==='f'&&o.e<=d)){G.orders=G.orders.filter(x=>x!==o);UI.filled(o,null,'合约到期了')}", ""), '过期合约的挂单')
+add('orders', 'validate', (" if(ordHit(o,ordPx(o)))return o.type==='lmt'", " if(false)return o.type==='lmt'"), '价格挂错')
+add('orders', 'stopbar', ("else if(G.perks.disc&&!jump)px=o.px;", "else if(!jump)px=o.px;"), '按触发那一根的价格')
+add('orders', 'checkopen', (" deliverNews();\n checkOrders(true);", " deliverNews();"), '开盘跳空')
+add('orders', 'speedmig', ("if(s.speed!==undefined&&s.spdv!==2)s.speed=Math.min(3,s.speed+1);", ""), '老设置里的 1×')
+add('orders', 'speedorder', ("const SPEEDS=[{n:'0.5×',ms:360},{n:'1×',ms:180},{n:'2×',ms:90},{n:'4×',ms:45}];", "const SPEEDS=[{n:'1×',ms:180},{n:'2×',ms:90},{n:'4×',ms:45},{n:'0.5×',ms:360}];"), '速度四档')
+
+# ---- rogue：内幕、换一批、技能池和技能效果、随机事件 ----
+add('rogue', 'intelflag', ("intel:j===k?1:0", "intel:0"), '正好一个附送内幕')
+add('rogue', 'intelgain', ("if(m.intel)intel++;", ""), '完成带内幕的任务拿到内幕')
+add('rogue', 'intelnet', ("if(G.perks.intelnet)intel++", "0"), '完成带内幕的任务拿到内幕')
+add('rogue', 'tipfuture', ("for(let k=G.seen+1;k<M.news.length;k++){const n=M.news[k];if(n.d>G.day+span)break;", "for(let k=0;k<M.news.length;k++){const n=M.news[k];if(n.d>G.day+span)break;"), '还没发生')
+add('rogue', 'tipdir', ("a=Math.abs(n.j),dir=Math.sign(n.j);", "a=Math.abs(n.j),dir=-Math.sign(n.j);"), '方向对得上')
+add('rogue', 'heat', ("G.intel--;G.heat++;", "G.intel--;"), '证交会关注 +1')
+add('rogue', 'rrcost', ("else G.stars--;", "else 0;"), '换一批')
+add('rogue', 'rrfree', ("const wk=UI.offerWk,free=G.perks.network&&!G.rrFree[wk];", "const wk=UI.offerWk,free=false;"), '换一批')
+add('rogue', 'raritywt', ("RAR_W={1:6,2:3,3:1}", "RAR_W={1:1,2:1,3:1}"), '传说远比普通少见')
+add('rogue', 'owned', ("let pool=PERKS.filter(p=>!G.perks[p.id]);", "let pool=PERKS.slice();"), '不给已有的')
+add('rogue', 'mole', ("if(id==='mole')G.intel+=2;", "if(id==='mole')G.intel+=1;"), '线人')
+add('rogue', 'gamblerfail', ("else if(G.perks.gambler)st=-1;", ""), '对赌协议：没完成')
+add('rogue', 'contrarian', ("if(G.perks.contrarian&&CONTRA_MIS.includes(m.id))st++;", ""), '逆向投资者')
+add('rogue', 'compound', ("*(G.perks.compound?2:1)", "*(G.perks.compound?1:1)"), '复利')
+add('rogue', 'optpro', ("*(G.perks.optpro?0:1)", "*(G.perks.optpro?1:1)"), '期权专精')
+add('rogue', 'fuse', ("&&!fz&&G.perks.fuse&&!G.fuseUsed&&funds()>0){", "&&!fz&&false&&G.perks.fuse&&!G.fuseUsed&&funds()>0){"), '保险丝')
+add('rogue', 'radar', ("if(G.perks.radar&&d<DAYS){", "if(false){"), '天鹅雷达')
+add('rogue', 'tvfee', ("dOf(G.day).wk===G.fx.feeWk?2:1)", "dOf(G.day).wk===G.fx.feeWk?1:1)"), '财经节目')
+add('rogue', 'serverblock', ("\n if(!G.closed&&blocked())return'系统升级中，10:30 以后才能下单';", ""), '系统升级')
+add('rogue', 'noopt', ("\n if(!forced&&G.fx&&G.fx.noOptWk===dOf(G.day).wk)return{ok:0,msg:'这周在配合证交会调查，不能交易期权'};", ""), '证交会来电')
+add('rogue', 'auditneed', ("need:()=>G.heat>=2", "need:()=>G.heat>=3"), '证交会来电')
+add('rogue', 'evchain', ("else if(G.evPend)queueModal(showEvent);", ""), '周报关了接着弹事件')
+add('rogue', 'evdefault', ("applyEvent(ev,ev.def)", "applyEvent(ev,1-ev.def)"), '周报关了接着弹事件')
+add('rogue', 'intelflag2', ("const it=intelOn(i);if(it)f.push(", "const it=null;if(it)f.push("), '内幕小牌')
+add('rogue', 'disc', ("else if(G.perks.disc&&!jump)px=o.px;", "else if(false)px=o.px;"), '止损纪律')
+
+# ---- client：代客理财 ----
+add('client', 'relative', ("exdd=(1-G.eq[d]/G.peak)-(1-G.idx[d]/G.ipeak)", "exdd=(1-G.eq[d]/G.peak)"), '大盘一样跌')
+add('client', 'units', ("G.units+=amt/nav;G.flowIn+=amt", "G.units+=0;G.flowIn+=amt"), '申购')
+add('client', 'raise', ("else{raiseCash(amt);G.cash-=amt;", "else{G.cash-=amt;"), '赎回')
+add('client', 'lag', ("\n else if(ex4<-FLOW.lag){x-=Math.min(FLOW.outMax,(-ex4-FLOW.lag)*FLOW.lagK);why='跑输大盘太多'}", ""), '客户进出的规则 #3')
+add('client', 'panic', ("if(exw<FLOW.panic){x-=FLOW.panicOut;", "if(false){x-=FLOW.panicOut;"), '客户进出的规则 #4')
+add('client', 'inmax', ("inMax:.05", "inMax:.08"), '客户进出的规则 #1')
+add('client', 'gradeaum', ("const res={fin,ret:fin/START_CASH-1,nav:pf/START_CASH-1,", "const res={fin,ret:pf/START_CASH-1,nav:pf/START_CASH-1,"), '代客理财的对账单')
+add('client', 'series', (" const eq=perfEq();G.eq[d]=eq;G.idx[d]=at(M.N,d,T);", " const eq=equity();G.eq[d]=eq;G.idx[d]=at(M.N,d,T);"), '净值口径')
+add('client', 'modetoggle', ("case'setmode':if(G&&!G.opened){G.client=ds.k==='client'?1:0;", "case'setmode':if(G&&!G.opened){"), '切到代客理财')
+add('client', 'aumrec', ("\n G.aum[d]=equity();", ""), '规模')
+add('client', 'statement', ("ln('期末规模',usd(res.fin)", "ln('期末资产',usd(res.fin)"), '代客理财的对账单')
+
+src = open(SRC, encoding='utf-8').read()
+OUT = tempfile.mkdtemp(prefix='mutants-')
+
+
+def run(m):
+    batch, name, pairs, want = m
+    t = src
+    for a, b in pairs:
+        if t.count(a) != 1:
+            return name, None, False, f'对不上：原文出现 {t.count(a)} 次（代码改过了，照新代码改这一条）'
+        t = t.replace(a, b)
+    f = os.path.join(OUT, name + '.html')
+    open(f, 'w', encoding='utf-8').write(t)
+    env = dict(os.environ, SIM_FILE=f)
+    r = subprocess.run([NODE, GATE], env=env, capture_output=True, text=True, timeout=1800, cwd=ROOT)
+    hit = [l for l in r.stdout.splitlines() if '✗' in l and want in l]
+    return name, r.returncode, bool(hit), (hit[0].strip()[:120] if hit else (r.stdout + r.stderr)[-240:].replace('\n', ' '))
+
+
+pick = sys.argv[1:]
+todo = [m for m in M if not pick or m[0] in pick or m[1] in pick]
+bad = 0
+with ThreadPoolExecutor(JOBS) as ex:
+    for name, code, hit, line in ex.map(run, todo):
+        good = code == 1 and hit
+        bad += not good
+        print(('OK ' if good else 'BAD'), name, 'exit', code, '|', line, flush=True)
+print(f'{len(todo) - bad} / {len(todo)} 个变异按预期红了')
+sys.exit(1 if bad else 0)
