@@ -1,4 +1,4 @@
-// 百日行情 冒烟门：整局机器人 + 不变式 + 评级规则、周任务、技能。任何一条不满足就退出码 1。
+// 百日行情 冒烟门：整局机器人 + 不变式 + 评级规则、周任务、技能、挂单、速度。任何一条不满足就退出码 1。
 // 跑法：NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node tests/smoke.js
 const {chromium}=require('playwright');const path=require('path');
 // SIM_FILE=别的副本 可以拿改坏的页面验这道门会不会红
@@ -8,6 +8,10 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
  const b=await chromium.launch();const ctx=await b.newContext({viewport:{width:390,height:844}});const p=await ctx.newPage();
  const errs=[];p.on('pageerror',e=>errs.push(e.message+' @ '+(e.stack||'').split('\n')[1]));p.on('console',m=>{if(m.type()==='error')errs.push('console: '+m.text())});
  await p.goto(FILE);await p.waitForTimeout(400);
+ // ㉒ 速度：四档，0.5× 在最前面、比 1× 慢一倍；老设置里存的速度档往后挪一格（原来存的 0 是 1×，读进来还是 1×）
+ await p.evaluate(()=>localStorage.setItem('bri-set-v1',JSON.stringify({speed:0,cn:false})));await p.reload();await p.waitForTimeout(300);
+ {const sp=await p.evaluate(()=>({names:__bri.SPEEDS.map(s=>s.n),ms:__bri.SPEEDS.map(s=>s.ms),cur:__bri.SET.speed}));
+  ok(sp.names.join(',')==='0.5×,1×,2×,4×'&&sp.ms[0]===2*sp.ms[1],'速度四档，0.5× 比 1× 慢一倍 '+sp.names+' '+sp.ms);ok(sp.cur===1,'老设置里的 1×（存的是 0）读进来还是 1×：'+sp.cur)}
  ok(await p.isVisible('#scr-title'),'桌面（标题屏）可见');
  // ⑪ 像素字：页面里每个非 ASCII 字都在嵌进去的子集里（covered），或者明说了走后备字体（fallback）；改了文案没重跑 assets/tools/font.py 就红。
  //    还要真的加载成功（data: 字体解码失败时页面照样能跑，只是全退回系统字，肉眼不容易发现）
@@ -69,6 +73,8 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
   const s=await p.evaluate(()=>{const G=__bri.G;return{id:G.wm&&G.wm.id,day:G.day,closed:G.closed,on:document.getElementById('modal').classList.contains('on')}});
   ok(s.id===ids[2]&&s.day===1&&!s.closed&&!s.on,'点一张任务卡就开盘，任务就是那一张 '+JSON.stringify(s))}
  ok(await p.isVisible('#scr-game'),'进入游戏屏');
+ {await p.evaluate(()=>{__bri.SET.speed=0});const lab=[];for(let k=0;k<4;k++){await p.click('#b-speed');lab.push((await p.textContent('#b-speed')).trim())}
+  ok(lab.join(',')==='1×,2×,4×,0.5×','速度按钮一圈：0.5× → 1× → 2× → 4× → 0.5×（'+lab+'）')}
  // ⑱ 风控条：回撤、三个小方块（三道风控线）、杠杆、这周的任务。比大盘多回撤过了线的方块变空，盘中快过线的闪；
  //    小方块不许被别的样式撑大（第一版用了类名 x，撞上按钮那条 .x，变成三个大按钮）
  const hud=await p.evaluate(()=>{const B=__bri,G=B.G,$=s=>document.querySelector(s),pips=()=>[...document.querySelectorAll('#g-pips i')];
@@ -113,6 +119,9 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
      const held=Object.keys(G.st);if(held.length&&Math.random()<.4){const j=+rnd(held);log.push(B.tradeStock(j,-G.st[j].q).msg)}
      const fe=B.listedFut();if(Math.random()<.3)log.push(B.tradeFut(rnd(fe),Math.random()<.5?1:-1).msg);
      if(Math.random()<.15){for(const e of Object.keys(G.fut))log.push(B.tradeFut(+e,-G.fut[e].q).msg)}
+     if(Math.random()<.3){const j=Math.floor(Math.random()*M.N),t=Math.random()<.5?'lmt':'stp',sd=Math.random()<.5?1:-1,dn=(t==='lmt')===(sd>0);log.push(B.placeOrder({k:'s',i:j,side:sd,q:1+Math.floor(Math.random()*60),type:t,px:+(B.spot(j)*(dn?.97:1.03)).toFixed(2)}).msg)}
+     if(Math.random()<.15){const e=rnd(fe),t=Math.random()<.5?'lmt':'stp',sd=Math.random()<.5?1:-1,dn=(t==='lmt')===(sd>0);log.push(B.placeOrder({k:'f',e,side:sd,q:1,type:t,px:Math.round(B.futPx(e)*(dn?.985:1.015)*4)/4}).msg)}
+     if(G.orders.length&&Math.random()<.2)log.push(B.cancelOrder(rnd(G.orders).id).msg);
      const oe=B.listedOpt();if(Math.random()<.35){const u=Math.random()<.5?M.N:Math.floor(Math.random()*M.N);const{ks}=B.strikesFor(u);log.push(B.tradeOpt(u,Math.random()<.5?'C':'P',rnd(ks),rnd(oe),Math.random()<.75?1:-1).msg)}
     }catch(e){return{err:e.message+' '+e.stack}}
     return{eq:B.equity(),log}});
@@ -126,6 +135,7 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
   const inv=await p.evaluate(()=>{const B=__bri,G=B.G;const bad=[];if(!Number.isFinite(G.cash))bad.push('cash');
    for(const e in G.fut)if(+e<G.day||(+e===G.day&&G.closed))bad.push('过期期货 '+e);for(const k in G.opt)if(G.opt[k].e<G.day||(G.opt[k].e===G.day&&G.closed))bad.push('过期期权 '+k);
    for(const i in G.st)if(!G.st[i].q||!Number.isFinite(G.st[i].avg))bad.push('持仓 '+i);
+   for(const o of G.orders){if(!(o.q>0&&o.px>0))bad.push('挂单 '+JSON.stringify(o));if(o.k==='f'&&(o.e<G.day||(o.e===G.day&&G.closed)))bad.push('过期合约的挂单 '+o.e)}
    if(G.closed&&!Number.isFinite(G.eq[G.day]))bad.push('eq');return bad});
   ok(inv.length===0,'不变式 第'+day+'天：'+inv.join(','));
   if(fails.length>8)break;
@@ -204,13 +214,57 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
  const eq=await p.evaluate(()=>{const B=__bri;B.G.perkPend=1;B.UI.weekly({def:B.MIS[0],ok:false,w:{ret:0,iret:0}});const a=document.getElementById('modal').classList.contains('on');
   B.endGame();return{a,b:document.getElementById('modal').classList.contains('on'),end:document.getElementById('scr-end').classList.contains('on')}});
  ok(eq.a&&eq.end&&!eq.b,'周报开着时一局结束：结算屏上不弹技能窗 '+JSON.stringify(eq));
+ // ㉓ 挂单。限价单盘中穿过按限价成交；止损单按触发那一根的价格成交；开盘跳空都按开盘价；
+ //    平仓单在仓位没了时自动撤掉、不开反向仓位；暂停期间不触发、恢复那一刻按恢复价；价格挂错（限价买高于现价、止损卖高于现价）被拒；
+ //    期货止损；期货合约到期，挂单一起撤掉。成交价写在成交记录的 px 上
+ const od=await p.evaluate(()=>{const B=__bri,T=B.T,TT=T+1,o={};B.SET.pauseMajor=false;
+  B.startGame(7373,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);
+  const G=B.G,M=B.M,at=(i,d,t)=>M.px[i][d*TT+t],last=()=>G.trades[G.trades.length-1],until=(d,c)=>{let g=0;while(!(G.day===d&&G.closed===c)&&g++<5000)B.skipToClose()};
+  const drop=(d,f)=>{for(let i=0;i<M.N;i++){if(B.stHalted(i)||B.noBorrow(i)||G.st[i])continue;const p0=B.spot(i);let mn=1e9;for(let t=G.tick+1;t<=T;t++)mn=Math.min(mn,at(i,d,t));if(mn<p0*(1-f))return{i,px:Math.round((p0+mn)/2*100)/100}}return null};
+  // 限价买：挂在现价和今天后面最低点的中间
+  const L=drop(1,.005);B.placeOrder({k:'s',i:L.i,side:1,q:20,type:'lmt',px:L.px});let tk=-1;while(!G.closed&&G.orders.length){B.step();tk=G.tick}
+  o.lmt={px:L.px,fill:last().px,tag:/^限价/.test(last().desc),q:G.st[L.i]&&G.st[L.i].q,cross:at(L.i,1,tk)<=L.px&&at(L.i,1,tk-1)>L.px};
+  // 止损卖（平仓单）：第二天开盘买 100 股，止损挂在现价和后面最低点的中间
+  until(2,false);const S=drop(2,.01);B.buyStock(S.i,100);const rs=B.placeOrder({k:'s',i:S.i,side:-1,q:100,type:'stp',px:S.px});tk=-1;while(!G.closed&&G.orders.length){B.step();tk=G.tick}
+  o.stp={px:S.px,ro:/平仓单/.test(rs.msg),fill:last().px,bar:at(S.i,2,tk),tag:/^止损/.test(last().desc),left:G.st[S.i]?G.st[S.i].q:0};
+  // 平仓单：仓位手动平掉以后，触发时自动撤掉、不开出空头
+  until(3,false);let c=0;while(B.stHalted(c)||c===S.i||c===L.i)c++;B.buyStock(c,50);B.placeOrder({k:'s',i:c,side:-1,q:50,type:'stp',px:Math.round(B.spot(c)*.9*100)/100});B.sellStock(c,50);
+  const n0=G.trades.length;G.orders[G.orders.length-1].px=B.spot(c)*1.1;B.checkOrders(false);o.ro={left:G.orders.length,short:G.st[c]?G.st[c].q:0,trades:G.trades.length-n0};
+  // 价格挂错被拒；数量超过购买力被拒
+  o.bad=[B.placeOrder({k:'s',i:c,side:1,q:1,type:'lmt',px:B.spot(c)*1.05}).msg,B.placeOrder({k:'s',i:c,side:-1,q:1,type:'stp',px:B.spot(c)*1.05}).msg,B.placeOrder({k:'s',i:c,side:1,q:1e7,type:'lmt',px:B.spot(c)*.95}).msg];
+  // 期货止损：拿 1 手多单，止损挂在下面；把触发价改到现价上面再检查一次，按市价平掉
+  const e=B.listedFut()[0];B.tradeFut(e,1);B.placeOrder({k:'f',e,side:-1,q:1,type:'stp',px:Math.round(B.futPx(e)*.98*4)/4});G.orders[G.orders.length-1].px=B.futPx(e)*1.01;B.checkOrders(false);
+  o.fut={left:G.fut[e]?G.fut[e].q:0,tag:/^止损/.test(last().desc),orders:G.orders.length};
+  // 开盘跳空：找一只隔夜跳空低开的股票，头天收盘挂限价买和止损卖（先在盘后买 10 股），第二天开盘那一刻按开盘价成交
+  let gp=null;for(let d=G.day+1;d<70&&!gp;d++)for(let i=0;i<M.N&&!gp;i++)if(!M.halt[i][d]&&!M.halt[i][d+1]&&at(i,d+1,0)<at(i,d,T)*.985)gp={i,d};
+  until(gp.d,true);const pg=Math.round((at(gp.i,gp.d,T)+at(gp.i,gp.d+1,0))/2*100)/100;B.buyStock(gp.i,10);
+  B.placeOrder({k:'s',i:gp.i,side:1,q:5,type:'lmt',px:pg});B.placeOrder({k:'s',i:gp.i,side:-1,q:10,type:'stp',px:pg});const n1=G.trades.length;B.skipToClose();
+  const gt=G.trades.slice(n1).filter(t=>t.sym===gp.i&&t.t===0);o.gap={pg,open:at(gp.i,gp.d+1,0),fills:gt.map(t=>t.px),tags:gt.map(t=>t.desc.slice(0,2))};
+  // 期货合约到期：挂在到期合约上的单一起撤掉
+  const fe=B.listedFut()[0];B.placeOrder({k:'f',e:fe,side:1,q:1,type:'lmt',px:Math.round(B.futPx(fe)*.8*4)/4});until(fe,true);o.exp={fe,left:G.orders.filter(x=>x.k==='f'&&x.e<=G.day).length};
+  // 暂停：找一次个股波动暂停；暂停期间该成交的单不成交，恢复那一刻按恢复价
+  for(let s=1;s<400&&!o.halt;s++){const M0=B.genMarket(s*131+7,'pandemic','normal');for(let d=2;d<60&&!o.halt;d++)for(const h of M0.lhalt[d]||[]){if(M0.halt[h[0]][d]||h[1]<3||h[2]>T-2)continue;
+   B.startGame(s*131+7,'pandemic','normal',false);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);const g2=B.G;let k=0;while(!(g2.day===d&&!g2.closed)&&k++<5000)B.skipToClose();
+   if(g2.day!==d)break;while(g2.tick<h[1])B.step();const i=h[0],frozen=B.spot(i),re=B.M.px[i][d*TT+h[2]],lim=Math.max(frozen,re)*1.01;
+   const r=B.placeOrder({k:'s',i,side:1,q:5,type:'lmt',px:Math.min(frozen,re)*.9});if(!r.ok)break;g2.orders[g2.orders.length-1].px=lim;let fillAt=-1;
+   while(g2.tick<h[2]&&!g2.closed){B.step();if(!g2.orders.length&&fillAt<0)fillAt=g2.tick}if(fillAt<0&&!g2.orders.length)fillAt=g2.tick;
+   const tr=g2.trades[g2.trades.length-1];o.halt={h,fillAt,fill:tr&&tr.px,re,lim};break}}
+  return o});
+ ok(od.lmt.q===20&&od.lmt.tag&&Math.abs(od.lmt.fill-od.lmt.px)<1e-9&&od.lmt.cross,'限价买：盘中穿过按限价成交 '+JSON.stringify(od.lmt));
+ ok(od.stp.ro&&od.stp.tag&&od.stp.left===0&&Math.abs(od.stp.fill-od.stp.bar)<1e-9&&od.stp.fill<=od.stp.px,'止损卖：按触发那一根的价格平掉 '+JSON.stringify(od.stp));
+ ok(od.ro.left===0&&od.ro.short===0&&od.ro.trades===0,'平仓单：仓位没了就撤掉，不开出空头 '+JSON.stringify(od.ro));
+ ok(/低于现价/.test(od.bad[0])&&/低于现价/.test(od.bad[1])&&/最多/.test(od.bad[2]),'价格挂错、数量太大被拒：'+od.bad.join(' / '));
+ ok(od.fut.left===0&&od.fut.tag&&od.fut.orders===0,'期货止损按市价平掉 '+JSON.stringify(od.fut));
+ ok(od.gap.fills.length===2&&od.gap.fills.every(x=>Math.abs(x-od.gap.open)<1e-9)&&od.gap.open<od.gap.pg,'开盘跳空：限价买和止损卖都按开盘价成交 '+JSON.stringify(od.gap));
+ ok(od.exp.left===0,'期货合约到期，挂单一起撤掉 '+JSON.stringify(od.exp));
+ ok(od.halt&&od.halt.fillAt===od.halt.h[2]&&Math.abs(od.halt.fill-Math.min(od.halt.re,od.halt.lim))<1e-9,'个股暂停期间不成交，恢复那一刻按恢复价 '+JSON.stringify(od.halt));
  // ⑧ 存档 → 刷新 → 继续
  const sv=await p.evaluate(()=>{const B=__bri;B.SET.pauseMajor=false;B.startGame(999,'ai','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);
-  for(let k=0;k<5;k++){B.skipToClose();B.skipToClose()}B.buyStock(0,3);B.saveGame();return{day:B.G.day,eq:B.equity(),cash:B.G.cash}});
+  for(let k=0;k<5;k++){B.skipToClose();B.skipToClose()}B.buyStock(0,3);B.placeOrder({k:'s',i:0,side:-1,q:3,type:'stp',px:Math.round(B.spot(0)*.9*100)/100});B.saveGame();return{day:B.G.day,eq:B.equity(),cash:B.G.cash,ord:B.G.orders.length}});
  await p.reload();await p.waitForTimeout(400);
  ok(await p.isVisible('#b-resume'),'桌面出现「继续」图标');await p.click('#b-resume');
- const rs=await p.evaluate(()=>{const B=__bri;return{day:B.G.day,eq:B.equity(),cash:B.G.cash}});
- ok(rs.day===sv.day&&Math.abs(rs.eq-sv.eq)<1e-6&&Math.abs(rs.cash-sv.cash)<1e-6,'读档后状态一致 '+JSON.stringify([sv,rs]));
+ const rs=await p.evaluate(()=>{const B=__bri;return{day:B.G.day,eq:B.equity(),cash:B.G.cash,ord:B.G.orders.length}});
+ ok(rs.day===sv.day&&Math.abs(rs.eq-sv.eq)<1e-6&&Math.abs(rs.cash-sv.cash)<1e-6&&rs.ord===1&&sv.ord===1,'读档后状态一致（挂单也在）'+JSON.stringify([sv,rs]));
  // 这一局没挑过任务（开局窗是直接拿掉的）：读档回来先弹挑任务，点 × 就是第一张
  await p.waitForSelector('#modal.on',{timeout:2000}).catch(()=>{});
  {const t=await p.isVisible('#modal.on')?await p.textContent('#modal .wt'):'';const ids=await p.$$eval('#modal .misc',a=>a.map(e=>e.dataset.id));
@@ -225,7 +279,13 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
  await p.click('#tabs [data-tab=market]');if(await p.isVisible('[data-act=back]'))await p.click('[data-act=back]');
  await p.click('table.q tbody tr:nth-child(2)');ok(await onScreen('[data-act=obuy]'),'个股页的买入钮不用滚动就看得到');
  await p.click('[data-act=osell]');await p.waitForSelector('#sheet.on');
- let d=await dupIds(),em=await emptyCells();ok(!d.length,'个股下单：没有重复 id '+d);ok(!em.length,'个股下单：格子都有数 '+em);await p.click('#sheet .x');
+ let d=await dupIds(),em=await emptyCells();ok(!d.length,'个股下单：没有重复 id '+d);ok(!em.length,'个股下单：格子都有数 '+em);
+ {await p.click('[data-act=otype][data-t=stp]');const st=await p.evaluate(()=>({pin:+(document.getElementById('p-in')||{}).value,err:document.getElementById('o-err').textContent,btn:document.querySelector('[data-act=sgo]').textContent,n:__bri.G.orders.length}));
+  d=await dupIds();em=await emptyCells();ok(st.pin>0&&!st.err&&/挂单/.test(st.btn)&&!d.length&&!em.length,'下单面板切到止损：有触发价、按钮写着挂单、没有重复 id '+JSON.stringify(st)+d+em);
+  await p.click('[data-act=sgo]');await p.waitForTimeout(50);const n1=await p.evaluate(()=>__bri.G.orders.length);ok(n1===st.n+1,'面板里挂上了一笔止损单');
+  await p.click('#tabs [data-tab=pf]');const cb=await p.$$('[data-act=ocancel]');ok(cb.length===n1,'持仓页列出全部挂单、每笔一个撤单钮（'+cb.length+'）');if(cb.length)await cb[cb.length-1].click();
+  ok(await p.evaluate(()=>__bri.G.orders.length)===n1-1,'点撤单就撤掉了');await p.click('#tabs [data-tab=market]');if(await p.isVisible('[data-act=back]'))await p.click('[data-act=back]');await p.click('table.q tbody tr:nth-child(2)');await p.click('[data-act=osell]');await p.waitForSelector('#sheet.on')}
+ await p.click('#sheet .x');
  await p.click('#tabs [data-tab=fut]');ok(await onScreen('[data-act=fopen][data-d="1"]'),'期货页的开仓钮不用滚动就看得到');
  await p.click('[data-act=fopen][data-d="1"]');await p.waitForSelector('#sheet.on');
  d=await dupIds();em=await emptyCells();ok(!d.length,'期货下单：没有重复 id '+d);ok(!em.length,'期货下单：格子都有数 '+em);await p.click('#sheet .x');
