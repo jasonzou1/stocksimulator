@@ -1,4 +1,4 @@
-// 百日行情 冒烟门：整局机器人 + 不变式。任何一条不满足就退出码 1。
+// 百日行情 冒烟门：整局机器人 + 不变式 + 评级规则、周任务、技能。任何一条不满足就退出码 1。
 // 跑法：NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node tests/smoke.js
 const {chromium}=require('playwright');const path=require('path');
 // SIM_FILE=别的副本 可以拿改坏的页面验这道门会不会红
@@ -62,9 +62,35 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
    for(const s of M.stocks)if(!/^[A-Z]{3,4}$/.test(s.sym))bad.push(e.id+' 代码 '+s.sym)}
   return[...new Set(bad)].slice(0,6)});
  ok(txt.length===0,'新闻、天鹅、股票代码都完整：'+txt.join('; '));
- // ③ 开新一局，走界面
- await p.click('.dico[data-act=new]');await p.waitForSelector('#modal.on');await p.click('#modal [data-act=mclose]');
+ // ③ 开新一局，走界面：开局窗里给三个第一周的任务，点一张就开盘，这周的任务就是那一张
+ await p.click('.dico[data-act=new]');await p.waitForSelector('#modal.on');
+ {const ids=await p.$$eval('#modal .misc',a=>a.map(e=>e.dataset.id));ok(ids.length===3,'开局窗给三个第一周的任务 '+ids);
+  if(ids.length===3)await p.click(`#modal .misc[data-id=${ids[2]}]`);else await p.click('#modal [data-act=mclose]');
+  const s=await p.evaluate(()=>{const G=__bri.G;return{id:G.wm&&G.wm.id,day:G.day,closed:G.closed,on:document.getElementById('modal').classList.contains('on')}});
+  ok(s.id===ids[2]&&s.day===1&&!s.closed&&!s.on,'点一张任务卡就开盘，任务就是那一张 '+JSON.stringify(s))}
  ok(await p.isVisible('#scr-game'),'进入游戏屏');
+ // ⑱ 风控条：回撤、三个小方块（三道风控线）、杠杆、这周的任务。比大盘多回撤过了线的方块变空，盘中快过线的闪；
+ //    小方块不许被别的样式撑大（第一版用了类名 x，撞上按钮那条 .x，变成三个大按钮）
+ const hud=await p.evaluate(()=>{const B=__bri,G=B.G,$=s=>document.querySelector(s),pips=()=>[...document.querySelectorAll('#g-pips i')];
+  const sz=()=>Math.max(...pips().map(e=>{const r=e.getBoundingClientRect();return Math.max(r.width,r.height)})),cl=()=>pips().map(e=>e.className).join(',');
+  const a={dd:$('#g-dd').textContent,lev:$('#g-lev').textContent,mis:$('#g-mis').textContent,n:pips().length,c0:cl(),s0:sz()};
+  const k=[G.mdd,G.immdd,G.peak];G.mdd=.3;G.immdd=.05;B.UI.tick(true);a.c1=cl();a.s1=sz();
+  G.mdd=.1;G.immdd=0;G.peak=B.equity()/.6;B.UI.tick(true);a.c2=cl();a.s2=sz();
+  [G.mdd,G.immdd,G.peak]=k;B.UI.tick(true);a.c3=cl();const h=$('.hud').getBoundingClientRect();a.h=h.height;a.in=h.right<=innerWidth+1;return a});
+ ok(/^\d+\.\d%$/.test(hud.dd)&&/^\d+\.\d$/.test(hud.lev),'风控条有回撤和杠杆 '+hud.dd+' '+hud.lev);ok(hud.mis.length>2,'风控条写着这周的任务：'+hud.mis);
+ ok(hud.n===3&&hud.c0===',,'&&hud.c3===',,','开局三道风控线都在 '+hud.c0+' / '+hud.c3);ok(hud.c1==='lost,lost,','比大盘多回撤 25 个点：过了两道线 '+hud.c1);
+ ok(hud.c2==='lost,near,near','盘中回撤 40%：第一道已过，后两道在闪 '+hud.c2);ok(Math.max(hud.s0,hud.s1,hud.s2)<=16,'风控条的小方块没被撑大（最大 '+Math.max(hud.s0,hud.s1,hud.s2)+'px）');
+ ok(hud.h>0&&hud.h<=30&&hud.in,'风控条一行放得下（高 '+hud.h+'）');
+ await p.click('.hud');await p.waitForSelector('#modal.on');
+ ok(/风控/.test(await p.textContent('#modal .wt'))&&/按现在算/.test(await p.textContent('#modal .wb')),'点风控条能看评级怎么算');await p.click('#modal [data-act=mclose]');
+ // ⑲ 评级：先按收益率定档，回撤比大盘多 5 / 15 / 30 个点各降一档，强平降一档；回撤不到大盘一半又跑赢大盘升一档；
+ //    周任务每 8 颗星升一档，最多两档；风控豁免少算一道线；归零是 F。门里写死这套规则，不读游戏里的常量
+ const gr=await p.evaluate(()=>{const f=o=>__bri.gradeFinal(Object.assign({ret:0,mdd:.1,mmdd:.1,iret:0,stars:0,liqs:0,broke:false},o)).g[1];
+  return[[f({ret:.6,mdd:.41}),'B','SS 底，多回撤 31 个点降三档'],[f({ret:.6,mdd:.24}),'S','多回撤 14 个点降一档'],[f({ret:.6,mdd:.26}),'A','多回撤 16 个点降两档'],
+   [f({ret:.6,mdd:.41,shield:1}),'A','风控豁免少算一道线'],[f({ret:.12,mdd:.04,iret:.05}),'S','A 底，回撤不到大盘一半还跑赢，升一档'],[f({ret:.12,mdd:.04,iret:.2}),'A','没跑赢大盘不升'],
+   [f({ret:.12,mdd:.04,mmdd:.03,iret:0}),'A','大盘几乎没回撤时不算「不到一半」'],[f({ret:.12,liqs:1}),'B','强平降一档'],[f({ret:.12,stars:16}),'SS','16 颗星升两档'],[f({ret:.12,stars:7}),'A','7 颗星不升'],
+   [f({ret:.12,stars:99}),'SS','星星最多升两档'],[f({ret:2,mdd:.9,broke:true}),'F','账户归零是 F'],[f({ret:2,mdd:.02,iret:.05,stars:16}),'SSS','最高就是 SSS'],[f({ret:-.3,mdd:.6}),'F','E 底再降三档，最低就是 F']]});
+ for(const[g,want,why]of gr)ok(g===want,'评级：'+why+'（'+g+'，应为 '+want+'）');
  // ④ 美股规则：一股起买、当天能卖（T+0）；卖出超过持仓就是做空；做空要保证金；借不到券的股票空不了；期货超出保证金被拒
  const rules=await p.evaluate(()=>{const B=__bri,G=B.G,M=B.M;let i=0;while(i<M.N&&(B.stHalted(i)||B.noBorrow(i)))i++;
   const r1=B.buyStock(i,1),r2=B.sellStock(i,1),r3=B.sellStock(i,7);const q3=G.st[i]?G.st[i].q:0;const r4=B.buyStock(i,7);
@@ -107,6 +133,12 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
  const end=await p.evaluate(()=>{const G=__bri.G;return{over:G.over,day:G.day,res:G.result,trades:G.trades.length,liqs:G.liqs}});
  ok(end.over,'对局结束');ok(end.res&&Number.isFinite(end.res.fin)&&Number.isFinite(end.res.ret),'结算结果有限');
  ok(await p.isVisible('#scr-end'),'结算屏可见');ok(await p.isVisible('.stmt .stamp'),'对账单上盖了评级章');
+ // ㉑ 对账单：评级拆开写（最终那一行就是结果里的评级），章上盖交易风格，风格图画出来了；结算屏上不许挂着周报 / 技能窗
+ await p.waitForTimeout(200);
+ const stm=await p.evaluate(()=>{const r=__bri.G.result,$=s=>document.querySelector(s),c=$('#cv-sty');let px=0;if(c){const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;for(let i=3;i<d.length;i+=4)if(d[i])px++}
+  return{g:r.g,style:r.style,steps:(r.steps||[]).length,rows:document.querySelectorAll('.st-g>div').length,fin:($('.st-g .fin')||{}).textContent||'',stamp:($('.stmt .stamp span')||{}).textContent||'',px,modal:$('#modal').classList.contains('on')}});
+ ok(stm.g&&stm.fin.includes(stm.g)&&stm.rows===stm.steps+2,'对账单把评级拆开写，最后一行是最终评级 '+JSON.stringify(stm));ok(stm.style&&stm.stamp===stm.style,'章上盖的是交易风格 '+stm.stamp);
+ ok(stm.px>500,'风格图画出来了（'+stm.px+' 个像素）');ok(!stm.modal,'结算屏上没有挂着的窗口');
  {const sb=await sprBad();ok(!sb.length,'图集：结算屏的图都在 '+sb.join(' '))}console.log('  机器人：',end.day,'天',end.trades,'笔成交','收益',end.res&&end.res.ret.toFixed(3),'强平',end.liqs);
  // ⑥ 强平：满仓期货后把现金打掉九成
  const liq=await p.evaluate(()=>{const B=__bri;B.startGame(777,'crisis','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);
@@ -138,6 +170,40 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
    let g=0;while(G.day<d&&g++<3000)B.skipToClose();if(G.closed)B.skipToClose();const h=M.mhalt[d].find(h=>h[1]>h[0]);while(G.tick<h[0])B.step();
    const r=B.buyStock(M.E,1);return{d,t:G.tick,halted:B.mktHalted(),msg:r.msg}}return null});
  ok(cb&&cb.halted&&/熔断/.test(cb.msg),'熔断期间下单被拒 '+JSON.stringify(cb));
+ // ⑳ 周任务和技能，走真入口：只拿现金的一周「现金为王」完成、给 1 颗星；什么都不拿「鸡蛋分篮」没完成、不给星；
+ //    周五收盘弹周报，点哪张卡下周就是哪个任务（从下周一算），点 × 就是第一张；攒到 5 颗星，周报关了接着弹技能，挑了就生效
+ const wk1=await p.evaluate(()=>{const B=__bri;B.SET.pauseMajor=false;B.startGame(5151,'consumer','normal',false);document.getElementById('modal').classList.remove('on');
+  B.setMission('cash');B.openDay(1);const G=B.G;let g=0;while(G.misLog.length<1&&g++<30)B.skipToClose();return{log:G.misLog[0],stars:G.stars,closed:G.closed,wm:G.wm}});
+ ok(wk1.log&&wk1.log.id==='cash'&&wk1.log.ok&&wk1.stars===1,'只拿现金的一周：现金为王完成，得 1 颗星 '+JSON.stringify(wk1.log)+' ★'+wk1.stars);ok(wk1.closed&&!wk1.wm,'周五收盘这周的任务结算掉了');
+ await p.waitForSelector('#modal.on');ok(/周报/.test(await p.textContent('#modal .wt')),'周五收盘弹周报');
+ let mids=await p.$$eval('#modal .misc',a=>a.map(e=>e.dataset.id));ok(mids.length===3,'周报给三个下周的任务 '+mids);
+ if(mids.length===3)await p.click(`#modal .misc[data-id=${mids[1]}]`);
+ const wk2=await p.evaluate(()=>{const G=__bri.G;return{wm:G.wm,day:G.day,on:document.getElementById('modal').classList.contains('on')}});
+ ok(wk2.wm&&wk2.wm.id===mids[1]&&wk2.wm.d0===wk2.day+1&&!wk2.on,'点哪张卡下周就是哪个任务 '+JSON.stringify(wk2));
+ const wk3=await p.evaluate(()=>{const B=__bri,G=B.G;B.setMission('diverse');const s0=G.stars;let g=0;while(G.misLog.length<2&&g++<30)B.skipToClose();return{log:G.misLog[1],s0,stars:G.stars}});
+ ok(wk3.log&&wk3.log.id==='diverse'&&!wk3.log.ok&&wk3.stars===wk3.s0,'什么都不拿：鸡蛋分篮没完成、不给星 '+JSON.stringify(wk3));
+ await p.waitForSelector('#modal.on');mids=await p.$$eval('#modal .misc',a=>a.map(e=>e.dataset.id));await p.click('#modal .wt [data-act=mclose]');
+ ok(await p.evaluate(()=>__bri.G.wm&&__bri.G.wm.id)===mids[0],'点 × 关掉周报，下周就是第一张');
+ const pk1=await p.evaluate(()=>{const B=__bri,G=B.G;G.stars=4;B.setMission('cash');const n=G.misLog.length;let g=0;while(G.misLog.length<n+1&&g++<30)B.skipToClose();return{stars:G.stars,pend:G.perkPend}});
+ ok(pk1.stars===5&&pk1.pend===1,'攒到 5 颗星，攒下一个技能 '+JSON.stringify(pk1));
+ await p.waitForSelector('#modal.on');await p.click('#modal .misc');
+ ok(await p.isVisible('#modal.on')&&/技能/.test(await p.textContent('#modal .wt')),'周报关掉接着弹技能');
+ {const pid=await p.$eval('#modal .misc',e=>e.dataset.id).catch(()=>null);if(pid)await p.click('#modal .misc');
+  const pk2=await p.evaluate(pid=>{const G=__bri.G;return{has:G.perks[pid]===1,pend:G.perkPend,on:document.getElementById('modal').classList.contains('on')}},pid);
+  ok(pid&&pk2.has&&pk2.pend===0&&!pk2.on,'挑了的技能生效，窗口关掉 '+pid+' '+JSON.stringify(pk2))}
+ // 技能的效果写死成「减半」；「现金为王」不认卖空拿到的钱（不然做空就能凑够三成现金）
+ const pe=await p.evaluate(()=>{const B=__bri,G=B.G,M=B.M,keep=G.perks;let i=0;while(i<M.N&&B.stHalted(i))i++;
+  const e=B.listedOpt()[1],K=B.strikesFor(M.N).atm;G.perks={};const f0=B.feeMul(),b0=B.borrowRate(i),q0=B.optQuote(M.N,'C',K,e,G.day,40);
+  G.perks={vip:1,cheap:1,mm:1};const f1=B.feeMul(),b1=B.borrowRate(i),q1=B.optQuote(M.N,'C',K,e,G.day,40);G.perks=keep;
+  B.startGame(6161,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);let a=0;while(B.stHalted(a)||B.noBorrow(a))a++;let c=a+1;while(B.stHalted(c)||B.noBorrow(c))c++;
+  B.buyStock(a,Math.floor(B.equity()*.8/B.spot(a)));B.sellStock(c,Math.floor(B.equity()*.2/B.spot(c)));
+  return{f:f1/f0,b:b1/b0,s0:q0.ask-q0.bid,s1:q1.ask-q1.bid,cash:B.holdings().cash,short:B.G.st[c]&&B.G.st[c].q}});
+ ok(Math.abs(pe.f-.5)<1e-9&&Math.abs(pe.b-.5)<1e-9,'技能：佣金、借券费减半 '+JSON.stringify(pe));ok(pe.s1<pe.s0*.8,'技能：期权价差变窄 '+pe.s0+' → '+pe.s1);
+ ok(pe.short<0&&pe.cash<.3,'八成仓位再卖空两成：现金还是两成，不够「现金为王」（'+pe.cash.toFixed(2)+'）');
+ // 周报开着、还攒着一个技能的时候一局结束了：对账单上面不许弹出技能窗
+ const eq=await p.evaluate(()=>{const B=__bri;B.G.perkPend=1;B.UI.weekly({def:B.MIS[0],ok:false,w:{ret:0,iret:0}});const a=document.getElementById('modal').classList.contains('on');
+  B.endGame();return{a,b:document.getElementById('modal').classList.contains('on'),end:document.getElementById('scr-end').classList.contains('on')}});
+ ok(eq.a&&eq.end&&!eq.b,'周报开着时一局结束：结算屏上不弹技能窗 '+JSON.stringify(eq));
  // ⑧ 存档 → 刷新 → 继续
  const sv=await p.evaluate(()=>{const B=__bri;B.SET.pauseMajor=false;B.startGame(999,'ai','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);
   for(let k=0;k<5;k++){B.skipToClose();B.skipToClose()}B.buyStock(0,3);B.saveGame();return{day:B.G.day,eq:B.equity(),cash:B.G.cash}});
@@ -145,6 +211,11 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
  ok(await p.isVisible('#b-resume'),'桌面出现「继续」图标');await p.click('#b-resume');
  const rs=await p.evaluate(()=>{const B=__bri;return{day:B.G.day,eq:B.equity(),cash:B.G.cash}});
  ok(rs.day===sv.day&&Math.abs(rs.eq-sv.eq)<1e-6&&Math.abs(rs.cash-sv.cash)<1e-6,'读档后状态一致 '+JSON.stringify([sv,rs]));
+ // 这一局没挑过任务（开局窗是直接拿掉的）：读档回来先弹挑任务，点 × 就是第一张
+ await p.waitForSelector('#modal.on',{timeout:2000}).catch(()=>{});
+ {const t=await p.isVisible('#modal.on')?await p.textContent('#modal .wt'):'';const ids=await p.$$eval('#modal .misc',a=>a.map(e=>e.dataset.id));
+  ok(/周任务/.test(t)&&ids.length===3,'读档回来没有任务：先弹挑任务 '+t);if(ids.length)await p.click('#modal .wt [data-act=mclose]');
+  ok(await p.evaluate(()=>__bri.G.wm&&__bri.G.wm.id)===ids[0],'挑任务窗点 × 就是第一张')}
  // ⑨ 视图 × 下单面板：同一时刻页面上没有重复 id（重复了 getElementById 只认第一个，面板里的格子就永远是空的）；
  //    面板里每个数字格都有内容；个股 / 期货页的买卖钮不用滚动就在屏幕里；跑马灯有字
  const dupIds=()=>p.evaluate(()=>{const m={};for(const e of document.querySelectorAll('[id]'))m[e.id]=(m[e.id]||0)+1;return Object.keys(m).filter(k=>m[k]>1)});

@@ -1769,7 +1769,7 @@ function showWeekly(r){if(G.over)return;if(playing){setPlay(false);UI.resume=tru
  <p class="${r.ok?'up':'mu'}">${r.ok?'完成':'没完成'}：${esc(r.def.n)} <span class="st">${'★'.repeat(r.def.s)}</span>　现在一共 ★ ${G.stars}</p>`:`<p>现在一共 ★ ${G.stars}</p>`}
  <h4 class="sec-h">${r?'下周':'这周'}挑一个任务</h4><div class="misl">${nx.map(misCard).join('')}</div>`,'',r?`周报 ${dateStr(G.day)}.txt`:'周任务.txt','paper');
  modalCb=()=>{if(!G.wm&&!G.over)setMission(nx[0].id);if(G.perkPend>0)queueModal(showPerk);else if(UI.resume){UI.resume=false;setPlay(true)}}}
-function showPerk(){const offer=perkOffer();if(!offer.length){G.perkPend=0;return}UI.perkOffer=offer;Snd.play('jingle');
+function showPerk(){if(G.over)return;const offer=perkOffer();if(!offer.length){G.perkPend=0;return}UI.perkOffer=offer;Snd.play('jingle');
  modal(`<p>攒够 ${PERK_STARS} 颗星了，挑一个技能，这一局一直有效。</p><div class="misl">${offer.map(p=>`<button class="misc" data-act="pickperk" data-id="${p.id}"><b>${esc(p.n)}</b><span>${esc(p.d)}</span></button>`).join('')}</div>`,'','技能.exe','bolt');
  modalCb=()=>{if(UI.perkOffer)pickPerk(UI.perkOffer[0].id);if(G.perkPend>0)queueModal(showPerk);else if(UI.resume){UI.resume=false;setPlay(true)}}}
 function riskBox(){const rk=riskNow(),m=G.wm&&MIS.find(x=>x.id===G.wm.id),ret=equity()/START_CASH-1,iret=spot(M.N)/G.idx[0]-1;
@@ -2197,8 +2197,8 @@ function resumeGame(){const sv=loadSaved();if(!sv)return initTitle();
  $('#g-paper').textContent='百日行情 — '+M.era.paper;show('scr-game');render();UI.tick(true);toast(`<b>欢迎回来</b> ${esc(M.era.name)} · ${dayLabel(G.day)}`,3200,0,'floppy');
  if(!G.wm)queueModal(()=>showWeekly(null));else if(G.perkPend>0)queueModal(showPerk)}
 /* 结算：一张针式打印机打出来的对账单，评级盖成一个章 */
-UI.end=res=>{closeSheet();closeModal();$('#toasts').innerHTML='';
- UI.mq=[];const e=M.era,C=colors(),gf=res.steps?{g:GRADES.find(x=>x[1]===res.g),base:res.base,steps:res.steps}:{g:res.broke?GRADES[GRADES.length-1]:gradeOf(res.ret),base:0,steps:[]},g=gf.g,sty=styleOf(res.ret,res.mdd,res.mmdd||0,res.iret,res.broke);
+UI.end=res=>{closeSheet();UI.mq=[];modalCb=null;closeModal();$('#toasts').innerHTML='';
+ const e=M.era,C=colors(),gf=res.steps?{g:GRADES.find(x=>x[1]===res.g),base:res.base,steps:res.steps}:{g:res.broke?GRADES[GRADES.length-1]:gradeOf(res.ret),base:0,steps:[]},g=gf.g,sty=styleOf(res.ret,res.mdd,res.mmdd||0,res.iret,res.broke);
  const epi=res.iret>=0?e.outro.up:e.outro.dn,sw=M.swans.filter(s=>s.d<=res.day);
  const ln=(a,b,c='')=>`<div class="st-l"><span>${a}</span><i></i><b class="n ${c}">${b}</b></div>`;
  $('#end-body').innerHTML=`<div class="stmt"><div class="st-h"><b>百日行情证券</b><span>账户对账单</span></div>
