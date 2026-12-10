@@ -256,7 +256,7 @@ let closeAll=async()=>{};
   return o});
  ok(rg.offers.every(x=>x===1),'每周三个任务里正好一个附送内幕 '+rg.offers);
  ok(rg.intelWeek&&rg.wmIntel===1&&rg.gotIntel===2,'完成带内幕的任务拿到内幕，情报网再多一张（'+rg.gotIntel+'）');
- ok(rg.tip.fut&&rg.tip.win&&rg.tip.dir&&rg.tip.sym&&rg.tip.left===0&&rg.tip.heat===1,'拆开的内幕指向还没发生的公司大事，方向对得上，证交会关注 +1 '+JSON.stringify(rg.tip));
+ ok(rg.tip.fut&&rg.tip.win&&rg.tip.dir&&rg.tip.sym&&rg.tip.left===0&&rg.tip.heat===0,'拆开的内幕指向还没发生的公司大事，方向对得上；拆开内幕不加关注 '+JSON.stringify(rg.tip));
  ok(rg.rr.ok&&rg.rr.stars===2&&rg.rr.changed&&rg.rr.cnt===1&&!rg.rr.broke&&rg.rr.free&&!rg.rr.free2,'换一批：花 1 颗星；没星换不了；人脉广每周第一次免费 '+JSON.stringify(rg.rr));
  ok(rg.pool.owned===0&&rg.pool.r3>0&&rg.pool.r3*2.5<rg.pool.r1c/9,'技能池不给已有的，传说远比普通少见（三百次里传说 '+rg.pool.r3+' 次，九张普通平均 '+(rg.pool.r1c/9).toFixed(0)+' 次）');
  ok(rg.mole===2&&rg.gamb===4,'线人马上两张内幕，对赌协议马上 4 颗星 '+rg.mole+' '+rg.gamb);
@@ -291,13 +291,13 @@ let closeAll=async()=>{};
  ok(Math.abs(rg2.disc.fill-rg2.disc.px)<1e-9,'止损纪律：盘中穿过按触发价成交 '+JSON.stringify(rg2.disc));
  ok(rg2.fuse.liq===0&&rg2.fuse.used===1&&rg2.fuse.mcall&&rg2.fuse.later===1,'保险丝：第一次不强平、改成追保，过了期限照样强平 '+JSON.stringify(rg2.fuse));
  ok(rg2.radar&&/天鹅雷达/.test(rg2.radar.toast),'天鹅雷达：前一天收盘收到预警 '+JSON.stringify(rg2.radar));
- // 七件事件的每个选项（都在一个周五收盘、给下周用）
+ // 六件事件的每个选项（都在一个周五收盘、给下周用）；证交会的问询函也在这一个周五收盘
  const ev=await p.evaluate(()=>{const B=__bri,o={};B.SET.pauseMajor=false;B.SET.events=false;B.startGame(4141,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);
   const G=B.G;let g=0;while(!(G.closed&&B.dOf(G.day+1).wk!==B.dOf(G.day).wk)&&g++<50)B.skipToClose();const nw=B.dOf(G.day+1).wk,E=id=>B.EVENTS.find(e=>e.id===id);
   const run=(id,k)=>{G.evPend={id,wk:nw};const c0=G.cash,i0=G.intel,h0=G.heat,s0=G.stars,p0=Object.keys(G.perks).length;const msg=B.applyEvent(E(id),k);
    return{cash:Math.round(G.cash-c0),intel:G.intel-i0,heat:G.heat-h0,stars:G.stars-s0,perks:Object.keys(G.perks).length-p0,pend:G.evPend,msg}};
   o.dinner=run('dinner',0);o.dinner1=run('dinner',1);o.product=run('product',0);o.tv=run('tv',0);o.server=run('server',0);o.server1=run('server',1);o.tipster=run('tipster',0);o.mentor=run('mentor',0);
-  G.heat=2;o.auditOk=B.EVENTS.find(e=>e.id==='audit').need();o.audit1=run('audit',1);o.audit=run('audit',0);o.fx=JSON.parse(JSON.stringify(G.fx));o.nw=nw;
+  G.heat=4;G.secPend={k:'inq',wk:nw,r:.3};o.inq0=B.applySec(0);o.inqHeat=G.heat;o.fx=JSON.parse(JSON.stringify(G.fx));o.nw=nw;
   const f0=B.feeMul();B.skipToClose();o.feeX=B.feeMul()/(G.fx.feeWk===B.dOf(G.day).wk?1:NaN);const keep=G.fx.feeWk;G.fx.feeWk=null;o.feeRatio=o.feeX/B.feeMul();G.fx.feeWk=keep;
   o.block=B.buyStock(0,1).msg;
   while(G.tick<B.T&&B.buyStock(0,1).ok===0&&G.tick<12)B.step();o.unblockTick=G.tick;const e=B.listedOpt()[0];o.noOpt=B.tradeOpt(B.M.N,'C',B.strikesFor(B.M.N).atm,e,1).msg;return o});
@@ -307,7 +307,7 @@ let closeAll=async()=>{};
  ok(ev.tv.stars===2&&ev.fx.feeWk===ev.nw&&Math.abs(ev.feeRatio-2)<1e-9,'财经节目：马上 2 颗星，下周佣金翻倍（'+ev.feeRatio+'）');
  ok(ev.server1.cash===-3000&&/系统升级/.test(ev.block)&&ev.unblockTick>=12,'系统升级：下周一 10:30 前下不了单（或者花 $3,000）'+ev.block+' '+ev.unblockTick);
  ok(ev.tipster.cash===-5000&&ev.mentor.cash===-2000&&ev.fx.bonusWk===ev.nw,'神秘网友 $5,000、老前辈 $2,000 换下周多一颗星');
- ok(ev.auditOk&&ev.audit1.cash===-30000&&ev.audit.heat<=0&&ev.fx.noOptWk===ev.nw&&/证交会/.test(ev.noOpt),'证交会来电：关注到 2 才会来；配合调查下周不能碰期权、请律师 $30,000 '+ev.noOpt);
+ ok(ev.inqHeat===2&&ev.fx.noOptWk===ev.nw&&/证交会/.test(ev.noOpt),'证交会问询函：配合调查，下周不能碰期权、关注 −2 '+ev.noOpt);
  // 界面：周报关了接着弹事件，× 是默认选项
  {await closeAll();const sd=await p.evaluate(()=>{const B=__bri;B.SET.events=true;for(let s2=1;s2<200;s2++){B.startGame(s2*17+3,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);
    const G=B.G;let g=0;while(!(G.closed&&B.dOf(G.day+1).wk!==B.dOf(G.day).wk)&&g++<50)B.skipToClose();if(G.evPend)return{id:G.evPend.id,seed:s2*17+3};}return null});
@@ -451,6 +451,84 @@ let closeAll=async()=>{};
   {const dd=await p.evaluate(()=>{const m={};for(const e of document.querySelectorAll('[id]'))m[e.id]=(m[e.id]||0)+1;return Object.keys(m).filter(k=>m[k]>1)});ok(!dd.length,'商场页没有重复 id '+dd)}
   {const sb=await sprBad();ok(!sb.length,'图集：商场的图都在 '+sb.join(' '))}}
  await closeAll();
+ // ㉗ 证交会。拆开内幕不加关注；消息出来那一刻，比拆开时多出来、和消息同方向的仓位到总资产 3% / 10% / 25%，关注 +1 / +2 / +3，加的仓里有期权再 +1；
+ //    拆开之前就有的仓位不算、反方向的不算；获利按消息的方向算；一整周没抢跑关注 −1；关注到 3 起周五可能来问询函（越高越常来）、到 6 直接立案；
+ //    问询函三个选项；立案和解 = 退还获利 + 1 倍（至少 $25,000）、降一档；打官司赢了只付律师费、输了退还 + 3 倍降两档；赢面看证据；
+ //    再犯：和解 3 倍降两档、打官司输了终身禁入（这一局结束、F、章上「内幕交易」）；最后一周抢跑到立案那一档的，结算前按和解算，对账单上有「证交会」；
+ //    抢跑三次没被立案给「全身而退」；界面：风控条上挂「证交会 N」，问询函、立案的窗点得动，立案的窗列出案底
+ const sc=await p.evaluate(()=>{const B=__bri,o={};B.SET.pauseMajor=false;B.SET.events=false;let G;
+  const fresh=s=>{B.startGame(s,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);G=B.G;return G};
+  const run=tp=>{let g=0;while(G.seen<tp.k&&g++<40){B.skipToClose();document.getElementById('modal').classList.remove('on')}};
+  const tipOf=want=>{for(let s=5101;s<5600;s+=7){fresh(s);G.intel=1;const tp=B.openIntel();if(tp&&!tp.none&&tp.dir===want&&!B.stHalted(tp.i)&&!B.htbList().includes(tp.i))return{s,i:tp.i}}return null};
+  const up=tipOf(1),dn=tipOf(-1);o.found=!!(up&&dn);if(!o.found)return o;
+  o.open=(fresh(up.s),G.intel=1,B.openIntel(),G.heat);
+  const front=(frac,how)=>{fresh(up.s);G.intel=1;let tp;const i=up.i,eq=B.equity();
+   if(how==='pre'){B.buyStock(i,Math.floor(eq*frac/B.spot(i)));tp=B.openIntel()}
+   else{tp=B.openIntel();
+    if(how==='opt'){const e=B.listedOpt().find(x=>x>G.day+3),{atm}=B.strikesFor(i),q=B.optQuote(i,'C',atm,e);B.tradeOpt(i,'C',atm,e,Math.max(1,Math.floor(eq*frac/(q.g.delta*B.spot(i)*100))))}
+    else if(how==='rev')B.sellStock(i,Math.floor(eq*frac/B.spot(i)));else B.buyStock(i,Math.floor(eq*frac/B.spot(i)))}
+   const h0=G.heat;run(tp);const r=G.sec.recs[G.sec.recs.length-1];return{dh:G.heat-h0,size:r&&+r.size.toFixed(3),opt:r&&r.opt}};
+  o.s2=front(.02);o.s5=front(.05);o.s15=front(.15);o.s30=front(.3);o.opt=front(.15,'opt');o.pre=front(.3,'pre');o.rev=front(.3,'rev');
+  {fresh(dn.s);G.intel=1;const tp=B.openIntel();B.sellStock(tp.i,Math.floor(B.equity()*.15/B.spot(tp.i)));run(tp);const r=G.sec.recs[G.sec.recs.length-1],mv=B.secMove(tp.i,B.M.news[tp.k]);
+   o.dn={dh:G.heat,gain:r&&r.gain,move:mv.post/mv.pre-1}}
+  // 周五
+  fresh(5555);const cnt=h=>{let n=0;for(let w=0;w<200;w++){G.heat=h;G.secPend=null;G.seed=9000+w;if(B.secWeek(G.day)==='inq')n++}return n/200};
+  o.inq={h2:cnt(2),h3:cnt(3),h5:cnt(5)};G.secPend=null;G.heat=6;o.case6=B.secWeek(G.day);
+  G.secPend=null;G.heat=2;G.sec.hitWk=-1;B.secWeek(G.day);o.cool=G.heat;G.secPend=null;G.heat=2;G.sec.hitWk=B.dOf(G.day).wk;B.secWeek(G.day);o.nocool=G.heat;
+  // 问询函三个选项
+  const inq=(c,r)=>{G.heat=4;G.secPend={k:'inq',wk:0,r};const c0=G.cash,nw=B.dOf(G.day+1).wk;G.fx.noOptWk=null;B.applySec(c);return{heat:G.heat,paid:c0-G.cash,noOpt:G.fx.noOptWk===nw}};
+  o.q0=inq(0,.3);o.q1=inq(1,.3);o.q2a=inq(2,.3);o.q2b=inq(2,.7);
+  // 立案
+  const rec=(gain,opt)=>({k:0,i:0,dir:1,d:1,wk:0,size:.3,opt,gain,h:3});
+  const kase=(c,r,conv,recs)=>{fresh(5656);G.sec.conv=conv;G.sec.recs=recs;G.heat=6;G.secPend={k:'case',wk:0,r};const c0=G.cash;B.applySec(c);
+   return{paid:Math.round(c0-G.cash),heat:G.heat,marks:G.sec.marks.map(x=>x.s).join(),conv:G.sec.conv,over:G.over,recs:G.sec.recs.length,res:G.result&&{g:G.result.g,style:G.result.style}}};
+  o.settle=kase(0,.5,0,[rec(40000,0),rec(-5000,0)]);o.small=kase(0,.5,0,[rec(3000,0)]);o.win=kase(1,.1,0,[rec(40000,1)]);o.lose=kase(1,.9,0,[rec(40000,1)]);
+  o.again=kase(0,.5,1,[rec(40000,0)]);o.ban=kase(1,.9,1,[rec(40000,0)]);
+  o.winp=(fresh(5657),G.sec.recs=[rec(1,1),rec(1,1),rec(1,0)],B.secWinP());
+  // 最后一周、全身而退
+  fresh(5658);G.heat=6;G.sec.recs=[rec(40000,0)];B.endGame();o.end={paid:G.sec.paid,steps:G.result.steps.map(x=>x.t+':'+x.s).join('|'),stmt:/证交会（罚款和律师费）/.test(document.getElementById('end-body').textContent)};
+  fresh(5659);G.sec.done=[rec(1,0),rec(1,0),rec(1,0)];B.endGame();o.clean=G.result.got.includes('clean');
+  return o});
+ ok(sc.found,'找得到一张利好、一张利空的内幕');
+ if(sc.found){
+  ok(sc.open===0,'拆开内幕不加关注');
+  ok(sc.s2.dh===0&&sc.s5.dh===1&&sc.s15.dh===2&&sc.s30.dh===3,'抢跑：仓位到总资产 3% / 10% / 25% 关注 +1 / +2 / +3，不到 3% 没人注意 '+JSON.stringify([sc.s2,sc.s5,sc.s15,sc.s30]));
+  ok(sc.opt.dh===3&&sc.opt.opt===1&&sc.opt.size>=.1&&sc.opt.size<.25,'抢跑：加的仓里有期权再 +1 '+JSON.stringify(sc.opt));
+  ok(sc.pre.dh===0&&sc.rev.dh===0,'拆开之前就有的仓位不算、反方向的不算 '+JSON.stringify([sc.pre,sc.rev]));
+  ok(sc.dn.dh===2&&sc.dn.gain&&Math.sign(sc.dn.gain)===-Math.sign(sc.dn.move),'利空消息前做空：获利按消息的方向算（跌了就是赚了） '+JSON.stringify(sc.dn));
+  ok(sc.inq.h2===0&&sc.inq.h3>.1&&sc.inq.h5>sc.inq.h3+.2,'问询函：关注到 3 才会来，关注越高越常来 '+JSON.stringify(sc.inq));
+  ok(sc.case6==='case','关注到 6 直接立案');ok(sc.cool===1&&sc.nocool===2,'一整周没抢跑，关注 −1；这周抢跑过不降 '+sc.cool+' '+sc.nocool);
+  ok(sc.q0.heat===2&&sc.q0.noOpt&&sc.q0.paid===0&&sc.q1.heat===2&&sc.q1.paid===30000&&!sc.q1.noOpt&&sc.q2a.heat===1&&sc.q2b.heat===6,'问询函：配合调查 / 请律师 / 否认一切 '+JSON.stringify([sc.q0,sc.q1,sc.q2a,sc.q2b]));
+  ok(sc.settle.paid===80000&&sc.settle.marks==='1'&&sc.settle.heat===0&&sc.settle.conv===1&&sc.settle.recs===0&&sc.small.paid===25000,'立案和解：退还获利 + 1 倍（至少 $25,000）、降一档 '+JSON.stringify([sc.settle,sc.small]));
+  ok(sc.win.paid===50000&&sc.win.marks===''&&sc.win.conv===0&&sc.lose.paid===210000&&sc.lose.marks==='2'&&sc.lose.heat===2,'立案打官司：赢了只付律师费；输了退还 + 3 倍、降两档 '+JSON.stringify([sc.win,sc.lose]));
+  ok(sc.again.paid===160000&&sc.again.marks==='2'&&sc.ban.over&&sc.ban.marks==='9'&&sc.ban.res&&sc.ban.res.g==='F'&&sc.ban.res.style==='内幕交易','再犯：和解 3 倍降两档；打官司输了终身禁入 '+JSON.stringify([sc.again,sc.ban]));
+  ok(Math.abs(sc.winp-.2)<1e-9,'打官司的赢面看证据（两笔期权、三笔案底：20%） '+sc.winp);
+  ok(sc.end.paid===80000&&/和解（内幕交易）:1/.test(sc.end.steps)&&sc.end.stmt,'最后一周的抢跑：结算前按和解算，对账单上有「证交会」 '+JSON.stringify(sc.end));
+  ok(sc.clean,'照着内幕重仓三次没被立案：全身而退')}
+ // 界面：风控条上的牌、问询函 / 立案的窗
+ {await closeAll();const ui=await p.evaluate(()=>{const B=__bri,o={};B.startGame(5701,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);const G=B.G;
+   G.heat=4;B.UI.tick(true);const t=document.querySelector('#g-mis .tag.sec1');o.tag=t&&t.textContent;G.secPend={k:'inq',wk:0,r:.3};B.showSec();o.inqT=document.querySelector('#modal .wt').textContent;o.inqN=document.querySelectorAll('#modal [data-act=picksec]').length;return o});
+  ok(ui.tag==='证交会 4','风控条上挂「证交会 N」（被盯上了是警告色） '+ui.tag);
+  await p.click('#modal [data-act=picksec][data-k="1"]');const q=await p.evaluate(()=>({heat:__bri.G.heat,paid:__bri.G.sec.paid,open:document.getElementById('modal').classList.contains('on')}));
+  ok(/问询函/.test(ui.inqT)&&ui.inqN===3&&q.heat===2&&q.paid===30000&&!q.open,'问询函的窗：三个选项，点「请律师」付钱、关注 −2 '+JSON.stringify(q));
+  const cs=await p.evaluate(()=>{const B=__bri,G=B.G;G.heat=6;G.sec.recs=[{k:0,i:0,dir:1,d:1,wk:0,size:.3,opt:1,gain:40000,h:4}];G.secPend={k:'case',wk:0,r:.5};B.showSec();
+   return{t:document.querySelector('#modal .wt').textContent,b:document.querySelector('#modal .wb').textContent,n:document.querySelectorAll('#modal [data-act=picksec]').length}});
+  await p.click('#modal [data-act=picksec][data-k="0"]');const cs2=await p.evaluate(()=>({conv:__bri.G.sec.conv,marks:__bri.G.sec.marks.length}));
+  ok(/立案/.test(cs.t)&&/用了期权/.test(cs.b)&&/40,000/.test(cs.b)&&cs.n===2&&cs2.conv===1&&cs2.marks===1,'立案的窗列出案底，点「和解」就结案 '+JSON.stringify(cs2));
+  await closeAll()}
+ // 真打到周五收盘（不直接调函数）：关注 6，周报关了接着弹立案的窗，× 就是和解；关注 2、一整周没抢跑，收盘后降到 1
+ {await closeAll();
+  await p.evaluate(()=>{const B=__bri;B.SET.pauseMajor=false;B.SET.events=false;B.startGame(5801,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);const G=B.G;
+   let g=0;while(!(!G.closed&&B.dOf(G.day+1).wk!==B.dOf(G.day).wk)&&g++<20){B.skipToClose();document.getElementById('modal').classList.remove('on')}
+   G.heat=6;G.sec.recs=[{k:0,i:0,dir:1,d:1,wk:0,size:.3,opt:0,gain:20000,h:3}];B.skipToClose()});
+  await p.waitForSelector('#modal.on',{timeout:5000});const t1=await p.textContent('#modal .wt');await p.click('#modal .wt [data-act=mclose]');
+  const t2=await p.waitForFunction(()=>{const m=document.getElementById('modal');return m.classList.contains('on')&&/立案/.test(document.querySelector('#modal .wt').textContent)&&document.querySelector('#modal .wt').textContent},null,{timeout:3000}).then(h=>h.jsonValue()).catch(()=>'');
+  ok(/立案/.test(t2)&&!/立案/.test(t1),'真打到周五收盘：关注 6，周报关了接着弹立案的窗 '+t1+' → '+t2);
+  await p.click('#modal .wt [data-act=mclose]');const af=await p.evaluate(()=>({conv:__bri.G.sec.conv,heat:__bri.G.heat}));
+  ok(af.conv===1&&af.heat===0,'立案的窗点 × 就是和解 '+JSON.stringify(af));await closeAll();
+  const cool=await p.evaluate(()=>{const B=__bri,G=B.G;let g=0;do{B.skipToClose();document.getElementById('modal').classList.remove('on')}while(!(!G.closed&&B.dOf(G.day+1).wk!==B.dOf(G.day).wk)&&g++<20);
+   G.heat=2;B.skipToClose();return G.heat});
+  ok(cool===1,'真打到周五收盘：一整周没抢跑，关注 2 → 1（'+cool+'）');await closeAll()}
  // ㉓ 挂单。限价单盘中穿过按限价成交；止损单按触发那一根的价格成交；开盘跳空都按开盘价；
  //    平仓单在仓位没了时自动撤掉、不开反向仓位；暂停期间不触发、恢复那一刻按恢复价；价格挂错（限价买高于现价、止损卖高于现价）被拒；
  //    期货止损；期货合约到期，挂单一起撤掉。成交价写在成交记录的 px 上

@@ -4,7 +4,7 @@
 #
 # 跑法（在仓库根目录）：
 #   python3 tests/tools/mutants.py              # 全部
-#   python3 tests/tools/mutants.py orders       # 一批（base / grade / orders / rogue / client / shop）
+#   python3 tests/tools/mutants.py orders       # 一批（base / grade / orders / rogue / client / shop / sec）
 #   python3 tests/tools/mutants.py lmtpx gap    # 按名字挑
 # 环境变量：NODE（node 可执行文件，默认 node）、NODE_PATH（playwright 所在的 node_modules）、JOBS（并行几个，默认 4）。
 # 四个一起跑时电脑慢，门里点按钮偶尔会超时；报 BAD 的那几个单独再跑一遍再下结论。
@@ -46,7 +46,7 @@ add('grade', 'clamp', ("return{g:GRADES[clamp(base+steps.reduce((a,x)=>a+x.s,0),
 add('grade', 'starsgive', ("let st=ok?def.s:0,intel=0;", "let st=ok?0:def.s,intel=0;"), '现金为王完成')
 add('grade', 'mischk', ("chk:()=>holdings().cash>=.3", "chk:()=>holdings().cash>=1.3"), '现金为王完成')
 add('grade', 'pickmis', ("case'pickmis':if(G){setMission(ds.id);", "case'pickmis':if(G){"), '点哪张卡下周就是哪个任务')
-add('grade', 'perkq', ("if(G.perkPend>0)queueModal(showPerk);else if(G.evPend)", "if(false)queueModal(showPerk);else if(G.evPend)"), '周报关掉接着弹技能')
+add('grade', 'perkq', ("if(G.perkPend>0)queueModal(showPerk);else if(G.secPend)", "if(false)queueModal(showPerk);else if(G.secPend)"), '周报关掉接着弹技能')
 add('grade', 'vip', ("G.perks.vip?.5:1", "G.perks.vip?.8:1"), '佣金、借券费减半')
 add('grade', 'pips', ("const c=k<rk.lost?'lost':k<rk.live?'near':'';", "const c=k<rk.lost?'x':k<rk.live?'near':'';"), '没被撑大')
 add('grade', 'cashnet', ("cash:(G.cash-stockSides()[1])/eq", "cash:G.cash/eq"), '不够「现金为王」')
@@ -74,7 +74,6 @@ add('rogue', 'intelgain', ("if(m.intel)intel++;", ""), '完成带内幕的任务
 add('rogue', 'intelnet', ("if(G.perks.intelnet)intel++", "0"), '完成带内幕的任务拿到内幕')
 add('rogue', 'tipfuture', ("for(let k=G.seen+1;k<M.news.length;k++){const n=M.news[k];if(n.d>G.day+span)break;", "for(let k=0;k<M.news.length;k++){const n=M.news[k];if(n.d>G.day+span)break;"), '还没发生')
 add('rogue', 'tipdir', ("a=Math.abs(n.j),dir=Math.sign(n.j);", "a=Math.abs(n.j),dir=-Math.sign(n.j);"), '方向对得上')
-add('rogue', 'heat', ("G.intel--;G.heat++;", "G.intel--;"), '证交会关注 +1')
 add('rogue', 'rrcost', ("else G.stars--;", "else 0;"), '换一批')
 add('rogue', 'rrfree', ("const wk=UI.offerWk,free=G.perks.network&&!G.rrFree[wk];", "const wk=UI.offerWk,free=false;"), '换一批')
 add('rogue', 'raritywt', ("RAR_W={1:6,2:3,3:1}", "RAR_W={1:1,2:1,3:1}"), '传说远比普通少见')
@@ -89,7 +88,6 @@ add('rogue', 'radar', ("if(G.perks.radar&&d<DAYS){", "if(false){"), '天鹅雷�
 add('rogue', 'tvfee', ("dOf(G.day).wk===G.fx.feeWk?2:1)", "dOf(G.day).wk===G.fx.feeWk?1:1)"), '财经节目')
 add('rogue', 'serverblock', ("\n if(!G.closed&&blocked())return'系统升级中，10:30 以后才能下单';", ""), '系统升级')
 add('rogue', 'noopt', ("\n if(!forced&&G.fx&&G.fx.noOptWk===dOf(G.day).wk)return{ok:0,msg:'这周在配合证交会调查，不能交易期权'};", ""), '证交会来电')
-add('rogue', 'auditneed', ("need:()=>G.heat>=2", "need:()=>G.heat>=3"), '证交会来电')
 add('rogue', 'evchain', ("else if(G.evPend)queueModal(showEvent);", ""), '周报关了接着弹事件')
 add('rogue', 'evdefault', ("applyEvent(ev,ev.def)", "applyEvent(ev,1-ev.def)"), '周报关了接着弹事件')
 add('rogue', 'intelflag2', ("const it=intelOn(i);if(it)f.push(", "const it=null;if(it)f.push("), '内幕小牌')
@@ -143,6 +141,39 @@ add('shop', 'botsync', ("if(!b||!b.on)return;botSync();", "if(!b||!b.on)return;"
 add('shop', 'botgear', ("function startBot(cfg){if(!G.gear.quant)return{ok:0,msg:'先在商场买量化交易机'};", "function startBot(cfg){"), '没买量化交易机开不了机')
 add('shop', 'bottick', ("if(G.bot&&G.bot.on&&G.tick%BOT_EVERY===0)botStep();", ""), '量化机')
 add('shop', 'stmt', ("${G.shop&&G.shop.spent?ln('商场消费',usd(G.shop.spent,0)):''}", ""), '商场消费')
+
+# ---- sec：证交会（抢跑算关注、周五来信 / 立案、问询函、和解 / 打官司 / 禁入） ----
+add('sec', 'secopen', ("G.intel--;G.intelLog.push(tip);return tip}", "G.intel--;G.heat++;G.intelLog.push(tip);return tip}"), '拆开内幕不加关注')
+add('sec', 'secsize', ("size:[[.03,1],[.1,2],[.25,3]]", "size:[[.03,1],[.1,1],[.25,1]]"), '抢跑：仓位到总资产')
+add('sec', 'secfloor', ("size:[[.03,1],[.1,2],[.25,3]]", "size:[[.01,1],[.1,2],[.25,3]]"), '抢跑：仓位到总资产')
+add('sec', 'secopt', ("if(h&&opt)h+=SEC.opt;", ""), '加的仓里有期权再 +1')
+add('sec', 'secpre', ("const sh=(G.st[i]||{q:0}).q-p0.s;", "const sh=(G.st[i]||{q:0}).q;"), '拆开之前就有的仓位不算')
+add('sec', 'secdir', ("return{sh:tp.dir*(sh+op),op:tp.dir*op}}", "return{sh:Math.abs(sh+op),op:Math.abs(op)}}"), '反方向的不算')
+add('sec', 'secgain', ("gain:a.sh*tp.dir*(mv.post-mv.pre)", "gain:a.sh*(mv.post-mv.pre)"), '获利按消息的方向算')
+add('sec', 'sechook', ("  {const tp=G.intelLog.find(x=>x.k===k);if(tp)secTip(tp,n)}\n", ""), '抢跑：仓位到总资产')
+add('sec', 'secinq', ("else if(R.chance(secInqP(h)))k='inq';", ""), '问询函：关注到 3 才会来')
+add('sec', 'secwatch', ("watch:3,", "watch:2,"), '问询函：关注到 3 才会来')
+add('sec', 'seccase', ("if(h>=SEC.case)k='case';else if", "if(false)k='case';else if"), '关注到 6 直接立案')
+add('sec', 'seccool', ("else if(h>0&&G.sec.hitWk!==wk)G.heat=Math.max(0,h-SEC.cool);", ""), '一整周没抢跑，关注 −1')
+add('sec', 'seccool2', ("else if(h>0&&G.sec.hitWk!==wk)G.heat=", "else if(h>0)G.heat="), '一整周没抢跑，关注 −1')
+add('sec', 'secweek', ("if(wk&&d<DAYS){secWeek(d);", "if(wk&&d<DAYS){"), '真打到周五收盘')
+add('sec', 'secnoopt', ("G.fx.noOptWk=nw;cut();return`配合调查", "cut();return`配合调查"), ('问询函', '证交会问询函'))
+add('sec', 'secdeny', ("if(p.r<.5){G.heat=Math.max(0,G.heat-SEC.deny[0]);", "if(true){G.heat=Math.max(0,G.heat-SEC.deny[0]);"), '问询函：配合调查 / 请律师 / 否认一切')
+add('sec', 'secfine', ("const x=secFine(SEC.fine[again?1:0]);secPay(x);G.sec.conv++;G.sec.marks.push({t:again?", "const x=secFine(SEC.fine[1]);secPay(x);G.sec.conv++;G.sec.marks.push({t:again?"), '立案和解')
+add('sec', 'secgain0', ("const secGain=()=>G.sec.recs.reduce((a,x)=>a+Math.max(0,x.gain),0);", "const secGain=()=>G.sec.recs.reduce((a,x)=>a+x.gain,0);"), '立案和解')
+add('sec', 'secmin', ("minFine:25000", "minFine:0"), '立案和解')
+add('sec', 'secmark', ("s:again?2:1});secClose(0);\n  return`和解", "s:0});secClose(0);\n  return`和解"), ('立案和解', '最后一周'))
+add('sec', 'secwin', ("if(p.r<secWinP()){secClose(0);", "if(p.r<1){secClose(0);"), '立案打官司')
+add('sec', 'seclose', ("const x=secFine(SEC.fine[1]);secPay(x);G.sec.conv++;G.sec.marks.push({t:'内幕交易，打官司输了',s:2});", "const x=secFine(SEC.fine[0]);secPay(x);G.sec.conv++;G.sec.marks.push({t:'内幕交易，打官司输了',s:1});"), '立案打官司')
+add('sec', 'secban', ("if(again){G.sec.marks.push({t:'内幕交易再犯，打官司输了：终身禁入',s:9});secClose(0);G.banned=1;endGame();return'打官司输了：终身禁入'}\n", ""), '再犯')
+add('sec', 'secwinp', ("SEC.win-SEC.winOpt*r.filter(x=>x.opt).length-SEC.winN*Math.max(0,r.length-1)", "SEC.win"), '打官司的赢面看证据')
+add('sec', 'secend', (" if(G.over)return;secEnd();G.over=true;", " if(G.over)return;G.over=true;"), '最后一周')
+add('sec', 'secstmt', ("${G.sec&&G.sec.paid?ln('证交会（罚款和律师费）',usd(G.sec.paid,0),'dn'):''}", ""), '最后一周')
+add('sec', 'secgrade', (" if(o.sec)for(const m of o.sec)steps.push(m);\n", ""), ('再犯', '最后一周'))
+add('sec', 'secclean', ("if(G.sec.recs.length+G.sec.done.length>=3&&!G.sec.n.case&&!G.banned)give('clean');", ""), '全身而退')
+add('sec', 'sectag', ('(G.heat>0?`<span class="tag sec${secLv(G.heat)}">证交会 ${G.heat}</span> `:\'\')+', ''), '风控条上挂')
+add('sec', 'secpick', (" case'picksec':if(G&&G.secPend){const m=applySec(+ds.k);", " case'picksecx':if(G&&G.secPend){const m=applySec(+ds.k);"), ('问询函的窗', '立案的窗'))
+add('sec', 'secchain', ("else if(G.secPend)queueModal(showSec);", ""), '真打到周五收盘')
 
 src = open(SRC, encoding='utf-8').read()
 OUT = tempfile.mkdtemp(prefix='mutants-')
