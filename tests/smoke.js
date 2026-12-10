@@ -1,12 +1,15 @@
-// 百日行情 冒烟门：整局机器人 + 不变式 + 评级规则、周任务、技能、挂单、速度。任何一条不满足就退出码 1。
+// 百日行情 冒烟门：整局机器人 + 不变式 + 评级规则、周任务、技能、挂单、速度、内幕消息、随机事件。任何一条不满足就退出码 1。
 // 跑法：NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node tests/smoke.js
 const {chromium}=require('playwright');const path=require('path');
 // SIM_FILE=别的副本 可以拿改坏的页面验这道门会不会红
 const FILE='file://'+(process.env.SIM_FILE?path.resolve(process.env.SIM_FILE):path.resolve(__dirname,'..','index.html'));
 const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
+// 关掉还开着的窗口（周报、技能、事件……）：点 ×，回调按默认选项走
+let closeAll=async()=>{};
 (async()=>{
  const b=await chromium.launch();const ctx=await b.newContext({viewport:{width:390,height:844}});const p=await ctx.newPage();
  const errs=[];p.on('pageerror',e=>errs.push(e.message+' @ '+(e.stack||'').split('\n')[1]));p.on('console',m=>{if(m.type()==='error')errs.push('console: '+m.text())});
+ closeAll=async()=>{for(let k=0;k<8;k++){await p.waitForTimeout(30);if(!await p.isVisible('#modal.on'))return;await p.click('#modal .wt [data-act=mclose]')}};
  await p.goto(FILE);await p.waitForTimeout(400);
  // ㉒ 速度：四档，0.5× 在最前面、比 1× 慢一倍；老设置里存的速度档往后挪一格（原来存的 0 是 1×，读进来还是 1×）
  await p.evaluate(()=>localStorage.setItem('bri-set-v1',JSON.stringify({speed:0,cn:false})));await p.reload();await p.waitForTimeout(300);
@@ -110,7 +113,7 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
  const tabs=['market','fut','opt','pf','news'];let day=0,guard=0;
  while(guard++<400){
   const st=await p.evaluate(()=>{const B=__bri;return{over:B.G.over,day:B.G.day,closed:B.G.closed}});if(st.over)break;
-  if(await p.isVisible('#modal.on')){const btn=await p.$('#modal [data-act=mclose]');if(btn)await btn.click();else await p.evaluate(()=>document.getElementById('modal').classList.remove('on'))}
+  await closeAll();if(await p.isVisible('#modal.on'))await p.evaluate(()=>document.getElementById('modal').classList.remove('on'));
   if(!st.closed&&st.day!==day){day=st.day;
    const r=await p.evaluate(()=>{const B=__bri,G=B.G,M=B.M;const rnd=(a)=>a[Math.floor(Math.random()*a.length)];const log=[];
     try{const i=Math.random()<.2?M.E:Math.floor(Math.random()*M.N);
@@ -182,7 +185,7 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
  ok(cb&&cb.halted&&/熔断/.test(cb.msg),'熔断期间下单被拒 '+JSON.stringify(cb));
  // ⑳ 周任务和技能，走真入口：只拿现金的一周「现金为王」完成、给 1 颗星；什么都不拿「鸡蛋分篮」没完成、不给星；
  //    周五收盘弹周报，点哪张卡下周就是哪个任务（从下周一算），点 × 就是第一张；攒到 5 颗星，周报关了接着弹技能，挑了就生效
- const wk1=await p.evaluate(()=>{const B=__bri;B.SET.pauseMajor=false;B.startGame(5151,'consumer','normal',false);document.getElementById('modal').classList.remove('on');
+ const wk1=await p.evaluate(()=>{const B=__bri;B.SET.pauseMajor=false;B.SET.events=false;B.startGame(5151,'consumer','normal',false);document.getElementById('modal').classList.remove('on');
   B.setMission('cash');B.openDay(1);const G=B.G;let g=0;while(G.misLog.length<1&&g++<30)B.skipToClose();return{log:G.misLog[0],stars:G.stars,closed:G.closed,wm:G.wm}});
  ok(wk1.log&&wk1.log.id==='cash'&&wk1.log.ok&&wk1.stars===1,'只拿现金的一周：现金为王完成，得 1 颗星 '+JSON.stringify(wk1.log)+' ★'+wk1.stars);ok(wk1.closed&&!wk1.wm,'周五收盘这周的任务结算掉了');
  await p.waitForSelector('#modal.on');ok(/周报/.test(await p.textContent('#modal .wt')),'周五收盘弹周报');
@@ -214,6 +217,91 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
  const eq=await p.evaluate(()=>{const B=__bri;B.G.perkPend=1;B.UI.weekly({def:B.MIS[0],ok:false,w:{ret:0,iret:0}});const a=document.getElementById('modal').classList.contains('on');
   B.endGame();return{a,b:document.getElementById('modal').classList.contains('on'),end:document.getElementById('scr-end').classList.contains('on')}});
  ok(eq.a&&eq.end&&!eq.b,'周报开着时一局结束：结算屏上不弹技能窗 '+JSON.stringify(eq));
+ // ㉔ 肉鸽那一层。每周三个任务里正好一个附送内幕；完成它（加「情报网」再多一张）拿到内幕；拆开的内幕指向接下来几天真要发生的公司大事，
+ //    方向和那条新闻的冲击一致，行情列表挂「内幕利好 / 利空」，事情发生了就摘掉；换一批花 1 颗星（「人脉广」每周第一次免费）；
+ //    技能池按稀有度抽、不给已有的；技能效果（复利、期权专精、线人、对赌、逆向、止损纪律、保险丝、天鹅雷达）；七件事件的每个选项；
+ //    周报关了接着弹事件，× 是默认选项
+ const rg=await p.evaluate(()=>{const B=__bri,T=B.T,TT=T+1,o={};B.SET.pauseMajor=false;B.SET.events=false;
+  const fresh=(seed,era)=>{B.startGame(seed,era||'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);return B.G};
+  const toFri=G=>{let g=0;do{B.skipToClose()}while(!(G.closed&&(G.day>=B.DAYS||B.dOf(G.day+1).wk!==B.dOf(G.day).wk))&&g++<50)};
+  let G=fresh(8181);o.offers=[];for(let w=0;w<6;w++){const wk=B.dOf(1).wk+w,off=B.misOffer(wk);o.offers.push(off.filter(m=>m.intel).length)}
+  // 完成一个带内幕的任务：挑「现金为王」那张带内幕的周，只拿现金
+  let wk=B.dOf(1).wk,k=0;G.wm=null;for(;k<20;k++){const off=B.misOffer(wk+k);if(off.some(m=>m.id==='cash'&&m.intel))break}
+  o.intelWeek=k<20;let gg=0;while(B.dOf(G.closed?G.day+1:G.day).wk<wk+k&&gg++<200)B.skipToClose();G.perks.intelnet=1;B.setMission('cash');o.wmIntel=G.wm.intel;const i0=G.intel;toFri(G);
+  o.gotIntel=G.intel-i0;delete G.perks.intelnet;
+  // 拆开一张
+  G.intel=1;const seen=G.seen,h0=G.heat,tip=B.openIntel(),n=tip&&!tip.none?B.M.news[tip.k]:null;
+  o.tip=n?{fut:tip.k>seen,win:tip.d>=G.day&&tip.d<=G.day+15,dir:Math.sign(n.j)===tip.dir,sym:n.syms[0]===tip.i,left:G.intel,heat:G.heat-h0,kind:n.kind}:{none:1};o.tipI=n?tip.i:-1;o.tipK=n?tip.k:1e9;
+  // 换一批
+  const wk2=B.dOf(G.day+1).wk;B.UI.offerWk=wk2;B.UI.offer=B.misOffer(wk2);const before=B.UI.offer.map(m=>m.id).join();G.stars=3;const r1=B.rerollMis();
+  o.rr={ok:r1,stars:G.stars,changed:B.UI.offer.map(m=>m.id).join()!==before,cnt:G.rr[wk2]};G.stars=0;o.rr.broke=B.rerollMis();G.perks.network=1;o.rr.free=B.rerollMis();o.rr.free2=B.rerollMis();delete G.perks.network;
+  // 技能池：不给已有的；传说比普通少见
+  let r3=0,r1c=0,owned=0;for(let s2=1;s2<=300;s2++){G.seed=s2*7+1;G.perks={vip:1,disc:1};for(const p of B.perkOffer()){if(G.perks[p.id])owned++;if(p.r===3)r3++;if(p.r===1)r1c++}}o.pool={r3,r1c,owned};G.perks={};
+  // 技能效果
+  G.intel=0;B.gainPerk('mole');o.mole=G.intel;const st0=G.stars;B.gainPerk('gambler');o.gamb=G.stars-st0;
+  return o});
+ ok(rg.offers.every(x=>x===1),'每周三个任务里正好一个附送内幕 '+rg.offers);
+ ok(rg.intelWeek&&rg.wmIntel===1&&rg.gotIntel===2,'完成带内幕的任务拿到内幕，情报网再多一张（'+rg.gotIntel+'）');
+ ok(rg.tip.fut&&rg.tip.win&&rg.tip.dir&&rg.tip.sym&&rg.tip.left===0&&rg.tip.heat===1,'拆开的内幕指向还没发生的公司大事，方向对得上，证交会关注 +1 '+JSON.stringify(rg.tip));
+ ok(rg.rr.ok&&rg.rr.stars===2&&rg.rr.changed&&rg.rr.cnt===1&&!rg.rr.broke&&rg.rr.free&&!rg.rr.free2,'换一批：花 1 颗星；没星换不了；人脉广每周第一次免费 '+JSON.stringify(rg.rr));
+ ok(rg.pool.owned===0&&rg.pool.r3>0&&rg.pool.r3*2.5<rg.pool.r1c/9,'技能池不给已有的，传说远比普通少见（三百次里传说 '+rg.pool.r3+' 次，九张普通平均 '+(rg.pool.r1c/9).toFixed(0)+' 次）');
+ ok(rg.mole===2&&rg.gamb===4,'线人马上两张内幕，对赌协议马上 4 颗星 '+rg.mole+' '+rg.gamb);
+ // 内幕的小牌：行情列表上挂着，事情发生了就摘掉
+ await closeAll();await p.click('#tabs [data-tab=market]');if(await p.isVisible('[data-act=back]'))await p.click('[data-act=back]');
+ {const f1=await p.evaluate(i=>(document.getElementById('q-f'+i)||{}).textContent||'',rg.tipI);
+  await p.evaluate(k=>{const B=__bri;let g=0;while(B.G.seen<k&&!B.G.over&&g++<400)B.skipToClose()},rg.tipK);await closeAll();await p.click('#tabs [data-tab=pf]');await p.click('#tabs [data-tab=market]');
+  const f2=await p.evaluate(i=>(document.getElementById('q-f'+i)||{}).textContent||'',rg.tipI);ok(/内幕利[好空]/.test(f1)&&!/内幕/.test(f2),'行情列表挂着内幕小牌，事情发生了就摘掉：「'+f1+'」→「'+f2+'」')}
+ const rg2=await p.evaluate(()=>{const B=__bri,T=B.T,o={};B.SET.pauseMajor=false;B.SET.events=false;
+  const fresh=(seed,era)=>{B.startGame(seed,era||'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);return B.G};
+  const toFri=G=>{let g=0;do{B.skipToClose()}while(!(G.closed&&(G.day>=B.DAYS||B.dOf(G.day+1).wk!==B.dOf(G.day).wk))&&g++<50)};
+  // 复利：同一个种子、全拿现金，一天的利息翻倍
+  let G=fresh(9191);B.skipToClose();const a=G.cash-1e6;G=fresh(9191);G.perks.compound=1;B.skipToClose();o.comp=(G.cash-1e6)/a;
+  // 期权专精：买一张期权不收佣金
+  const e=B.listedOpt()[0],K=B.strikesFor(B.M.N).atm;B.openDay(G.day+1);const q=B.optQuote(B.M.N,'C',K,e);G.perks.optpro=1;B.tradeOpt(B.M.N,'C',K,e,1);o.optFee=-G.trades[G.trades.length-1].amt-q.ask*100;
+  // 对赌：没完成扣 1 颗星；逆向：两头下注完成多给 1 颗
+  G=fresh(9292);G.perks.gambler=1;G.stars=3;G.starHi=3;B.setMission('diverse');toFri(G);o.gambFail=G.misLog[G.misLog.length-1].s;
+  G=fresh(9393);G.perks.contrarian=1;let x=0;while(B.stHalted(x)||B.noBorrow(x))x++;let y=x+1;while(B.stHalted(y)||B.noBorrow(y))y++;B.buyStock(x,10);B.sellStock(y,10);B.setMission('hedge');toFri(G);o.contra=G.misLog[G.misLog.length-1];
+  // 止损纪律：盘中穿过按触发价成交
+  G=fresh(7373);G.perks.disc=1;let sI=-1,px=0;for(let i=0;i<B.M.N&&sI<0;i++){if(B.stHalted(i))continue;const p0=B.spot(i);let mn=1e9;for(let t=1;t<=T;t++)mn=Math.min(mn,B.M.px[i][1*(T+1)+t]);if(mn<p0*.99){sI=i;px=Math.round((p0+mn)/2*100)/100}}
+  B.buyStock(sI,50);B.placeOrder({k:'s',i:sI,side:-1,q:50,type:'stp',px});while(!G.closed&&G.orders.length)B.step();o.disc={px,fill:G.trades[G.trades.length-1].px};
+  // 保险丝：满仓期货、现金打掉九成 —— 这一下不强平、改成追保；第二天 10:30 还没降下来再强平
+  G=fresh(777,'crisis');G.perks.fuse=1;const fe=B.listedFut()[0];while(B.tradeFut(fe,1).ok);G.cash-=G.cash*.9;const l0=G.liqs;B.step();o.fuse={liq:G.liqs-l0,used:G.fuseUsed,mcall:!!G.mcall,over:G.over};
+  let gg=0;while(!G.over&&G.liqs===l0&&gg++<400)B.step();o.fuse.later=G.liqs-l0||G.over?1:0;o.fuse.day=G.day;
+  // 天鹅雷达：前一天收盘收到预警
+  for(let s2=1;s2<80&&!o.radar;s2++){const M0=B.genMarket(s2*53+9,'crisis','normal');const w=M0.swans.find(z=>z.d>=4&&z.d<=40);if(!w)continue;
+   G=fresh(s2*53+9,'crisis');G.perks.radar=1;let g3=0;while(!(G.day===w.d-1&&G.closed)&&!G.over&&g3++<200)B.skipToClose();o.radar={toast:document.getElementById('toasts').textContent,d:w.d,day:G.day}}
+  return o});
+ await closeAll();
+ ok(Math.abs(rg2.comp-2)<1e-6,'复利：现金利息翻倍（'+rg2.comp+'）');ok(Math.abs(rg2.optFee)<1e-9,'期权专精：买期权不收佣金（'+rg2.optFee+'）');
+ ok(rg2.gambFail===-1,'对赌协议：没完成的周任务扣 1 颗星（'+rg2.gambFail+'）');ok(rg2.contra&&rg2.contra.ok&&rg2.contra.s===3,'逆向投资者：两头下注完成多给 1 颗星 '+JSON.stringify(rg2.contra));
+ ok(Math.abs(rg2.disc.fill-rg2.disc.px)<1e-9,'止损纪律：盘中穿过按触发价成交 '+JSON.stringify(rg2.disc));
+ ok(rg2.fuse.liq===0&&rg2.fuse.used===1&&rg2.fuse.mcall&&rg2.fuse.later===1,'保险丝：第一次不强平、改成追保，过了期限照样强平 '+JSON.stringify(rg2.fuse));
+ ok(rg2.radar&&/天鹅雷达/.test(rg2.radar.toast),'天鹅雷达：前一天收盘收到预警 '+JSON.stringify(rg2.radar));
+ // 七件事件的每个选项（都在一个周五收盘、给下周用）
+ const ev=await p.evaluate(()=>{const B=__bri,o={};B.SET.pauseMajor=false;B.SET.events=false;B.startGame(4141,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);
+  const G=B.G;let g=0;while(!(G.closed&&B.dOf(G.day+1).wk!==B.dOf(G.day).wk)&&g++<50)B.skipToClose();const nw=B.dOf(G.day+1).wk,E=id=>B.EVENTS.find(e=>e.id===id);
+  const run=(id,k)=>{G.evPend={id,wk:nw};const c0=G.cash,i0=G.intel,h0=G.heat,s0=G.stars,p0=Object.keys(G.perks).length;const msg=B.applyEvent(E(id),k);
+   return{cash:Math.round(G.cash-c0),intel:G.intel-i0,heat:G.heat-h0,stars:G.stars-s0,perks:Object.keys(G.perks).length-p0,pend:G.evPend,msg}};
+  o.dinner=run('dinner',0);o.dinner1=run('dinner',1);o.product=run('product',0);o.tv=run('tv',0);o.server=run('server',0);o.server1=run('server',1);o.tipster=run('tipster',0);o.mentor=run('mentor',0);
+  G.heat=2;o.auditOk=B.EVENTS.find(e=>e.id==='audit').need();o.audit1=run('audit',1);o.audit=run('audit',0);o.fx=JSON.parse(JSON.stringify(G.fx));o.nw=nw;
+  const f0=B.feeMul();B.skipToClose();o.feeX=B.feeMul()/(G.fx.feeWk===B.dOf(G.day).wk?1:NaN);const keep=G.fx.feeWk;G.fx.feeWk=null;o.feeRatio=o.feeX/B.feeMul();G.fx.feeWk=keep;
+  o.block=B.buyStock(0,1).msg;
+  while(G.tick<B.T&&B.buyStock(0,1).ok===0&&G.tick<12)B.step();o.unblockTick=G.tick;const e=B.listedOpt()[0];o.noOpt=B.tradeOpt(B.M.N,'C',B.strikesFor(B.M.N).atm,e,1).msg;return o});
+ await closeAll();
+ ok(ev.dinner.intel===1&&ev.dinner.heat===1&&ev.dinner1.intel===0&&ev.dinner.pend===null,'饭局：听他说 = 一张内幕、关注 +1；只叙旧什么都不发生');
+ ok(ev.product.cash===-20000&&ev.product.perks===1,'结构化产品：花 $20,000 拿一个技能 '+JSON.stringify(ev.product));
+ ok(ev.tv.stars===2&&ev.fx.feeWk===ev.nw&&Math.abs(ev.feeRatio-2)<1e-9,'财经节目：马上 2 颗星，下周佣金翻倍（'+ev.feeRatio+'）');
+ ok(ev.server1.cash===-3000&&/系统升级/.test(ev.block)&&ev.unblockTick>=12,'系统升级：下周一 10:30 前下不了单（或者花 $3,000）'+ev.block+' '+ev.unblockTick);
+ ok(ev.tipster.cash===-5000&&ev.mentor.cash===-2000&&ev.fx.bonusWk===ev.nw,'神秘网友 $5,000、老前辈 $2,000 换下周多一颗星');
+ ok(ev.auditOk&&ev.audit1.cash===-30000&&ev.audit.heat<=0&&ev.fx.noOptWk===ev.nw&&/证交会/.test(ev.noOpt),'证交会来电：关注到 2 才会来；配合调查下周不能碰期权、请律师 $30,000 '+ev.noOpt);
+ // 界面：周报关了接着弹事件，× 是默认选项
+ {await closeAll();const sd=await p.evaluate(()=>{const B=__bri;B.SET.events=true;for(let s2=1;s2<200;s2++){B.startGame(s2*17+3,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);
+   const G=B.G;let g=0;while(!(G.closed&&B.dOf(G.day+1).wk!==B.dOf(G.day).wk)&&g++<50)B.skipToClose();if(G.evPend)return{id:G.evPend.id,seed:s2*17+3};}return null});
+  ok(!!sd,'找得到第一周末尾就有事件的种子');
+  if(sd){await p.waitForSelector('#modal.on');await p.click('#modal .misc');await p.waitForTimeout(60);const t=await p.isVisible('#modal.on')?(await p.textContent('#modal .wt')):'';const has=!!(await p.$('[data-act=pickev]'));
+   if(await p.isVisible('#modal.on'))await p.click('#modal .wt [data-act=mclose]');const r=await p.evaluate(()=>{const G=__bri.G,l=G.evLog[G.evLog.length-1]||{};return{l,pend:G.evPend,def:(__bri.EVENTS.find(e=>e.id===l.id)||{}).def}});
+   ok(has&&/\.txt/.test(t)&&r.l&&r.l.id===sd.id&&r.l.k===r.def&&r.pend===null,'周报关了接着弹事件，× 就是默认选项 '+t+' '+JSON.stringify(r))}}
+ await closeAll();
  // ㉓ 挂单。限价单盘中穿过按限价成交；止损单按触发那一根的价格成交；开盘跳空都按开盘价；
  //    平仓单在仓位没了时自动撤掉、不开反向仓位；暂停期间不触发、恢复那一刻按恢复价；价格挂错（限价买高于现价、止损卖高于现价）被拒；
  //    期货止损；期货合约到期，挂单一起撤掉。成交价写在成交记录的 px 上
@@ -275,7 +363,7 @@ const fails=[];const ok=(c,m)=>{if(!c){fails.push(m);console.log('  ✗ '+m)}};
  const dupIds=()=>p.evaluate(()=>{const m={};for(const e of document.querySelectorAll('[id]'))m[e.id]=(m[e.id]||0)+1;return Object.keys(m).filter(k=>m[k]>1)});
  const emptyCells=()=>p.evaluate(()=>[...document.querySelectorAll('#sheet b[id]')].filter(e=>!e.textContent.trim()).map(e=>e.id));
  const onScreen=sel=>p.$eval(sel,e=>{const a=e.getBoundingClientRect(),t=document.getElementById('tabs').getBoundingClientRect();return a.top>=0&&a.bottom<=t.top+1});
- if(await p.isVisible('#modal.on'))await p.click('#modal [data-act=mclose]');
+ await closeAll();
  await p.click('#tabs [data-tab=market]');if(await p.isVisible('[data-act=back]'))await p.click('[data-act=back]');
  await p.click('table.q tbody tr:nth-child(2)');ok(await onScreen('[data-act=obuy]'),'个股页的买入钮不用滚动就看得到');
  await p.click('[data-act=osell]');await p.waitForSelector('#sheet.on');
