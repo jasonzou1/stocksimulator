@@ -62,6 +62,14 @@ ICONS = {   # 一次请求四样，颜色家族尽量不撞，好分拣
     'e3': ['a grey storm cloud with a yellow percent sign', 'a brown compass with a red needle',
            'a red and white megaphone', 'a lavender speech bubble with three dots'],
 }
+# 第二批图标（美股版）：画风参照换成这个仓库里第一批挑中的图标（assets/final/ic-*.png），不再需要 heiwabouken
+ICONS2 = {
+    'j1': ['a lavender trash bin with a lid', 'a white speaker with three pink sound waves',
+           'a golden bell with a red ribbon', 'a white classical bank building with columns and a pink triangular roof'],
+    'j2': ['a brown wooden judge gavel', 'a wicker basket full of tiny colorful bar chart blocks',
+           'a magnifying glass with a pink handle', 'a cream envelope with a red wax seal'],
+}
+LOCAL_ICON_REFS = ['pig', 'cup', 'gear', 'book']
 HEADS = {
     'r1': ['chibi head of a kind old man with grey hair, a flat cap and a small grey mustache',
            'chibi head of a young guy with spiky red hair and a white sports headband',
@@ -87,6 +95,14 @@ EDITS = {
     'xs': 'same girl shocked: wide open round eyes with tiny pupils, small open mouth, a blue sweat drop beside her head, keep her outfit and hair exactly',
     'xw': 'same girl worried: nervous wavy mouth, eyebrows raised, a blue sweat drop on her head, keep her outfit and hair exactly',
     'xz': 'same girl sleepy: eyes closed, a small drool bubble, a tiny "z z" above her head, keep her outfit and hair exactly',
+}
+
+
+# 眨眼、说话两帧：只在 mb/00（待机那张）上改，桌宠待机时眨眼、说话时张嘴
+EDIT_BASES2 = ['mb/00']
+EDITS2 = {
+    'xb': 'same girl blinking: both eyes closed as two short curved lines, gentle smile, keep her outfit, pose and hair exactly',
+    'xt': 'same girl talking: eyes open, small round open mouth as if saying a word, keep her outfit, pose and hair exactly',
 }
 
 
@@ -130,6 +146,20 @@ def jobs(want):
             'description': several(items),
             'style_images': [pl.img(p) for p in hr],
             'style_description': HEAD_STYLE, 'no_background': True})
+    for k, items in ICONS2.items():
+        if k not in want:
+            continue
+        J[k] = ('/generate-with-style-v2', {
+            'description': several(items),
+            'style_images': [pl.img(os.path.join(HERE, '..', 'final', 'ic-' + r + '.png')) for r in LOCAL_ICON_REFS],
+            'style_description': ICON_STYLE, 'no_background': True,
+            'target_palette': {'colors': PAL, 'name': 'pastel vaporwave icons', 'max_colors': 8}})
+    for k, desc in EDITS2.items():
+        if k in want:
+            J[k] = ('/edit-images-v2', {
+                'method': 'edit_with_text', 'description': desc, 'no_background': True,
+                'image_size': {'width': 64, 'height': 64},
+                'edit_images': [pl.img(os.path.join(RAW, b + '.png')) for b in EDIT_BASES2]})
     for k, desc in EDITS.items():
         if k in want and all(os.path.exists(os.path.join(RAW, b + '.png')) for b in EDIT_BASES):
             J[k] = ('/edit-images-v2', {
@@ -140,7 +170,7 @@ def jobs(want):
 
 
 def main(names):
-    every = [*ICONS, *MASCOT, *HEADS, *EDITS]
+    every = [*ICONS, *ICONS2, *MASCOT, *HEADS, *EDITS, *EDITS2]
     todo = [k for k in (names or every) if not (os.path.isdir(os.path.join(RAW, k)) and os.listdir(os.path.join(RAW, k)))]
     J = jobs(set(todo))
     print('todo', todo)
