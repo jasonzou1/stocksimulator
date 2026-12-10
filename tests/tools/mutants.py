@@ -122,7 +122,7 @@ add('shop', 'risknow', ("function riskNow(){const eq=perfEq()+G.shop.pspent,", "
 add('shop', 'report', ("return{d:ne.d,rd:ne.rd,good:tipGood(i,ne.d)}}", "return{d:ne.d,rd:ne.rd,good:!tipGood(i,ne.d)}}"), '分析师报告和研究所一个口径')
 add('shop', 'repwin', ("if(ne&&ne.rd-G.day<=RPT_DAYS&&!G.tips", "if(ne&&!G.tips"), '分析师报告只卖最近')
 add('shop', 'tipacc', ("(hnoise(i,gd,77)<TIP_ACC)", "(hnoise(i,gd,77)<.5)"), '准确率和真实结果对得上')
-add('shop', 'valclose', ("buy:i=>{const d=G.closed?G.day:G.day-1,g=", "buy:i=>{const d=G.day-1,g="), '估值报告的数就是市场里记的那一份')
+add('shop', 'valclose', ("buy:i=>{const d=G.closed?G.day:G.day-1,g=", "buy:i=>{const d=G.day-1,g="), '估值报告收盘以后买')
 add('shop', 'valopen', ("buy:i=>{const d=G.closed?G.day:G.day-1,g=", "buy:i=>{const d=G.day,g="), '估值报告不偷看')
 add('shop', 'ticket', ("else if(G.rrTix)G.rrTix--;else G.stars--;", "else G.stars--;"), '换任务券先于星星用')
 add('shop', 'lawyer', ("why:()=>G.heat>0?'':'证交会现在没盯着你'", "why:()=>''"), '律师打点')
