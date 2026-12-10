@@ -4,7 +4,7 @@
 #
 # 跑法（在仓库根目录）：
 #   python3 tests/tools/mutants.py              # 全部
-#   python3 tests/tools/mutants.py orders       # 一批（base / grade / orders / rogue / client）
+#   python3 tests/tools/mutants.py orders       # 一批（base / grade / orders / rogue / client / shop）
 #   python3 tests/tools/mutants.py lmtpx gap    # 按名字挑
 # 环境变量：NODE（node 可执行文件，默认 node）、NODE_PATH（playwright 所在的 node_modules）、JOBS（并行几个，默认 4）。
 # 四个一起跑时电脑慢，门里点按钮偶尔会超时；报 BAD 的那几个单独再跑一遍再下结论。
@@ -29,8 +29,10 @@ add('base', 'sfxname', ("ping:(s,at)=>", "pingx:(s,at)=>"), '音效名都在音�
 add('base', 'color', (":root.cn{--up:var(--red);--dn:var(--green)", ":root.cn{--up:var(--green);--dn:var(--red)"), '切到 A 股习惯')
 add('base', 'physical', ("if(o.u===M.N||iv<.01){G.cash+=o.q*iv*MULT;", "if(true){G.cash+=o.q*iv*MULT;"), '自动行权')
 add('base', 'ahspread', ("AH_SPREAD=.004", "AH_SPREAD=0"), '盘后按盘后价')
-add('base', 'borrow', ("const noBorrow=i=>i<M.N&&M.stocks[i].si>.33;", "const noBorrow=i=>false;"), '借不到券')
+add('base', 'borrow', ("const noBorrow=i=>i<M.N&&M.stocks[i].si>.33&&!(G&&G.borrowOk&&G.borrowOk[i]);", "const noBorrow=i=>false;"), '借不到券')
 add('base', 'cbblock', ("if(!G.closed&&mktHalted())return'全市场熔断，暂停交易';", ""), '熔断期间下单被拒')
+# 市场生成一变（这里是合理价的初值多抽一点），录下来的价格指纹就对不上：老存档读回来会换一个市场
+add('base', 'mktfp', ("fvL[i]=R.n()*.12}", "fvL[i]=R.n()*.13}"), '市场生成没变')
 add('base', 'silent', ("g.gain.linearRampToValueAtTime(v,t+.006)", "g.gain.linearRampToValueAtTime(0,t+.006)"), '听得见')
 
 # ---- grade：评级、风控条、周任务、技能（第一版） ----
@@ -82,7 +84,7 @@ add('rogue', 'gamblerfail', ("else if(G.perks.gambler)st=-1;", ""), '对赌协�
 add('rogue', 'contrarian', ("if(G.perks.contrarian&&CONTRA_MIS.includes(m.id))st++;", ""), '逆向投资者')
 add('rogue', 'compound', ("*(G.perks.compound?2:1)", "*(G.perks.compound?1:1)"), '复利')
 add('rogue', 'optpro', ("*(G.perks.optpro?0:1)", "*(G.perks.optpro?1:1)"), '期权专精')
-add('rogue', 'fuse', ("&&!fz&&G.perks.fuse&&!G.fuseUsed&&funds()>0){", "&&!fz&&false&&G.perks.fuse&&!G.fuseUsed&&funds()>0){"), '保险丝')
+add('rogue', 'fuse', ("&&!fz&&(G.perks.fuse&&!G.fuseUsed||G.ins>0)&&funds()>0){", "&&!fz&&(false&&G.perks.fuse&&!G.fuseUsed||G.ins>0)&&funds()>0){"), '保险丝')
 add('rogue', 'radar', ("if(G.perks.radar&&d<DAYS){", "if(false){"), '天鹅雷达')
 add('rogue', 'tvfee', ("dOf(G.day).wk===G.fx.feeWk?2:1)", "dOf(G.day).wk===G.fx.feeWk?1:1)"), '财经节目')
 add('rogue', 'serverblock', ("\n if(!G.closed&&blocked())return'系统升级中，10:30 以后才能下单';", ""), '系统升级')
@@ -94,7 +96,7 @@ add('rogue', 'intelflag2', ("const it=intelOn(i);if(it)f.push(", "const it=null;
 add('rogue', 'disc', ("else if(G.perks.disc&&!jump)px=o.px;", "else if(false)px=o.px;"), '止损纪律')
 
 # ---- client：代客理财 ----
-add('client', 'relative', ("exdd=(1-G.eq[d]/G.peak)-(1-G.idx[d]/G.ipeak)", "exdd=(1-G.eq[d]/G.peak)"), '大盘一样跌')
+add('client', 'relative', ("exdd=(1-X[d]/G.peak)-(1-G.idx[d]/G.ipeak)", "exdd=(1-X[d]/G.peak)"), '大盘一样跌')
 add('client', 'units', ("G.units+=amt/nav;G.flowIn+=amt", "G.units+=0;G.flowIn+=amt"), '申购')
 add('client', 'raise', ("else{raiseCash(amt);G.cash-=amt;", "else{G.cash-=amt;"), '赎回')
 add('client', 'lag', ("\n else if(ex4<-FLOW.lag){x-=Math.min(FLOW.outMax,(-ex4-FLOW.lag)*FLOW.lagK);why='跑输大盘太多'}", ""), '客户进出的规则 #3')
@@ -105,6 +107,42 @@ add('client', 'series', (" const eq=perfEq();G.eq[d]=eq;G.idx[d]=at(M.N,d,T);", 
 add('client', 'modetoggle', ("case'setmode':if(G&&!G.opened){G.client=ds.k==='client'?1:0;", "case'setmode':if(G&&!G.opened){"), '切到代客理财')
 add('client', 'aumrec', ("\n G.aum[d]=equity();", ""), '规模')
 add('client', 'statement', ("ln('期末规模',usd(res.fin)", "ln('期末资产',usd(res.fin)"), '代客理财的对账单')
+
+# ---- shop：商场（能花的钱、价钱和限量、花钱不算回撤、情报的口径、服务、风控软件、量化交易机） ----
+add('shop', 'spend', ("const spendable=()=>Math.max(0,Math.min(G.cash,avail()));", "const spendable=()=>Math.max(0,G.cash);"), '能花的钱 =')
+add('shop', 'spendav', ("const spendable=()=>Math.max(0,Math.min(G.cash,avail()));", "const spendable=()=>Math.max(0,avail());"), '能花的钱 =')
+add('shop', 'spendchk', (" const p=tierPrice(it);if(spendable()<p)return{ok:0,msg:", " const p=tierPrice(it);if(false)return{ok:0,msg:"), ('能花的钱 =', '钱不够买不了'))
+add('shop', 'tipdouble', ("price:()=>TIP_PRICE*Math.pow(TIP_MUL,wkN('tip'))", "price:()=>TIP_PRICE"), '内幕消息：$12,000')
+add('shop', 'tiplimit', ("why:()=>wkN('tip')>=TIP_WEEK?'这周卖完了':''", "why:()=>''"), '内幕消息：$12,000')
+add('shop', 'tipweek', ("const shopWk=()=>dOf(G.day).wk,", "const shopWk=()=>0,"), '内幕消息下周恢复原价')
+add('shop', 'pspent', ("G.shop.pspent+=p*(G.client?START_CASH/G.units:1);", ""), '不算回撤')
+add('shop', 'pspentcl', ("G.shop.pspent+=p*(G.client?START_CASH/G.units:1);", "G.shop.pspent+=p;"), '代客理财：商场的钱按净值口径记')
+add('shop', 'eqxpeak', ("G.peak=Math.max(G.peak,eqx);G.mdd=Math.max(G.mdd,1-eqx/G.peak);", "G.peak=Math.max(G.peak,eq);G.mdd=Math.max(G.mdd,1-eq/G.peak);"), '商场花的钱不算回撤，风控线不动')
+add('shop', 'risknow', ("function riskNow(){const eq=perfEq()+G.shop.pspent,", "function riskNow(){const eq=perfEq(),"), '商场花的钱当场也不算回撤')
+add('shop', 'report', ("return{d:ne.d,rd:ne.rd,good:tipGood(i,ne.d)}}", "return{d:ne.d,rd:ne.rd,good:!tipGood(i,ne.d)}}"), '分析师报告和研究所一个口径')
+add('shop', 'repwin', ("if(ne&&ne.rd-G.day<=RPT_DAYS&&!G.tips", "if(ne&&!G.tips"), '分析师报告只卖最近')
+add('shop', 'tipacc', ("(hnoise(i,gd,77)<TIP_ACC)", "(hnoise(i,gd,77)<.5)"), '准确率和真实结果对得上')
+add('shop', 'valclose', ("buy:i=>{const d=G.closed?G.day:G.day-1,g=", "buy:i=>{const d=G.day-1,g="), '估值报告的数就是市场里记的那一份')
+add('shop', 'valopen', ("buy:i=>{const d=G.closed?G.day:G.day-1,g=", "buy:i=>{const d=G.day,g="), '估值报告不偷看')
+add('shop', 'ticket', ("else if(G.rrTix)G.rrTix--;else G.stars--;", "else G.stars--;"), '换任务券先于星星用')
+add('shop', 'lawyer', ("why:()=>G.heat>0?'':'证交会现在没盯着你'", "why:()=>''"), '律师打点')
+add('shop', 'hunter', ("price:()=>Math.round(HUNT_PRICE*Math.pow(HUNT_MUL,allN('hunter')))", "price:()=>HUNT_PRICE"), '猎头 $40,000')
+add('shop', 'huntwin', ("buy:()=>{G.perkPend++;UI.hunt=true;queueModal(showPerk);", "buy:()=>{G.perkPend++;queueModal(showPerk);"), '猎头 $40,000')
+add('shop', 'insure', ("(G.perks.fuse&&!G.fuseUsed||G.ins>0)", "(G.perks.fuse&&!G.fuseUsed)"), '保证金保险')
+add('shop', 'insone', ("why:()=>G.ins?'已经有一张了':''", "why:()=>''"), '保证金保险')
+add('shop', 'borrowok', ("&&!(G&&G.borrowOk&&G.borrowOk[i]);", ";"), '借券优先权')
+add('shop', 'autostop', ("px=Math.round((long?Math.min(h.avg*(1-AUTO_STOP),p*.99)", "px=Math.round((long?Math.min(h.avg*(1-AUTO_STOP*2),p*.99)"), '风控软件 Lv1')
+add('shop', 'autosync', ("if(G.gear&&G.gear.risk)syncAutoStop(i);", ""), '风控软件 Lv1')
+add('shop', 'delev', ("if(G.gear&&G.gear.risk>=2)autoDelever();", ""), '风控软件 Lv2')
+add('shop', 'gridbuy', ("if(!L&&p<=b.base*(1-st*k)){", "if(!L&&p<=b.base*(1-st*(k-1))){"), '量化机网格')
+add('shop', 'gridsell', ("else if(L&&p>=b.base*(1-st*(k-1))){", "else if(L&&p>=b.base*(1-st*k)){"), '量化机网格')
+add('shop', 'gridstop', ("if(p<b.base*(1-st*(BOT_LV+1)))stopBot(", "if(false)stopBot("), '跌穿最低一格就停手')
+add('shop', 'dcacap', ("const q=Math.floor((b.cap-b.cost)/b.left/p);", "const q=Math.floor(b.cap/b.left/p);"), '量化机定投')
+add('shop', 'dcaweek', ("if(wk===b.wk||b.left<=0)return;", "if(b.left<=0)return;"), '量化机定投')
+add('shop', 'botsync', ("if(!b||!b.on)return;botSync();", "if(!b||!b.on)return;"), '你自己卖掉')
+add('shop', 'botgear', ("function startBot(cfg){if(!G.gear.quant)return{ok:0,msg:'先在商场买量化交易机'};", "function startBot(cfg){"), '没买量化交易机开不了机')
+add('shop', 'bottick', ("if(G.bot&&G.bot.on&&G.tick%BOT_EVERY===0)botStep();", ""), '量化机')
+add('shop', 'stmt', ("${G.shop&&G.shop.spent?ln('商场消费',usd(G.shop.spent,0)):''}", ""), '商场消费')
 
 src = open(SRC, encoding='utf-8').read()
 OUT = tempfile.mkdtemp(prefix='mutants-')

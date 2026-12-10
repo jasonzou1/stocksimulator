@@ -1,4 +1,4 @@
-// 百日行情 冒烟门：整局机器人（代客理财模式）+ 不变式 + 评级规则、周任务、技能、挂单、速度、内幕消息、随机事件、客户资金。任何一条不满足就退出码 1。
+// 百日行情 冒烟门：整局机器人（代客理财模式）+ 不变式 + 评级规则、周任务、技能、挂单、速度、内幕消息、随机事件、客户资金、商场。任何一条不满足就退出码 1。
 // 跑法：NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node tests/smoke.js
 const {chromium}=require('playwright');const path=require('path');
 // SIM_FILE=别的副本 可以拿改坏的页面验这道门会不会红
@@ -45,6 +45,12 @@ let closeAll=async()=>{};
  const det=await p.evaluate(()=>{const B=__bri;const h=M=>{let s=0;for(let i=0;i<=M.N;i++){const a=M.px[i];for(let k=0;k<a.length;k+=7)s=(s*31+Math.round(a[k]*1000))%1e9}return s+':'+M.news.length};
   const out=[];for(const e of B.ERAS){out.push(h(B.genMarket(4242,e.id,'normal'))===h(B.genMarket(4242,e.id,'normal')))}return out});
  ok(det.every(Boolean),'同种子生成的市场完全一致（十个时代）');
+ // ①b 市场指纹：读档是拿种子重建市场的，市场生成一变，进行中的老存档读回来就是另一个市场（持仓的价钱全变）。
+ //    三个种子的价格指纹（每 37 个点取一个、按分取整）录在这里。故意改了市场生成就手改这三个数，并在 README「量出来改过的几处」写明老存档会换市场；
+ //    没改市场却红了，先想想是不是换了浏览器（Math.exp 之类的末位）
+ const fp=await p.evaluate(()=>{const B=__bri;return[[12345,'consumer','normal'],[777,'crisis','hard'],[2026,'ai','easy']].map(([s,e,d])=>{const M=B.genMarket(s,e,d);let h=0;
+  for(let i=0;i<=M.N;i++){const a=M.px[i];for(let k=0;k<a.length;k+=37)h=(h*31+Math.round(a[k]*100))%2147483647}return h})});
+ ok(fp.join()==='164121405,615166610,664836529','市场生成没变（老存档读回来还是同一个市场）：'+fp.join());
  // ② 每个时代：价格有限且为正；没有涨跌停，但 LULD 要守住——一根 5 分钟线里显示价跳 10% 以上，只能发生在暂停结束、恢复交易的那一根；
  //    个股暂停、全市场熔断期间显示价不动；指数盘中跌破 7% 而且在 15:25 以前，那一天一定记了熔断；ETF = 指数 ÷ 10
  // 门里写死美股的规则（个股 10%、指数 7%），不读游戏里的常量：常量被改错了也要红
@@ -126,19 +132,22 @@ let closeAll=async()=>{};
      if(Math.random()<.3){const j=Math.floor(Math.random()*M.N),t=Math.random()<.5?'lmt':'stp',sd=Math.random()<.5?1:-1,dn=(t==='lmt')===(sd>0);log.push(B.placeOrder({k:'s',i:j,side:sd,q:1+Math.floor(Math.random()*60),type:t,px:+(B.spot(j)*(dn?.97:1.03)).toFixed(2)}).msg)}
      if(Math.random()<.15){const e=rnd(fe),t=Math.random()<.5?'lmt':'stp',sd=Math.random()<.5?1:-1,dn=(t==='lmt')===(sd>0);log.push(B.placeOrder({k:'f',e,side:sd,q:1,type:t,px:Math.round(B.futPx(e)*(dn?.985:1.015)*4)/4}).msg)}
      if(G.orders.length&&Math.random()<.2)log.push(B.cancelOrder(rnd(G.orders).id).msg);
+     if(Math.random()<.06){const id=rnd(['tip','ticket','value','insure','risk','quant','lawyer']);log.push(B.buyItem(id,id==='value'?Math.floor(Math.random()*M.N):undefined).msg)}
+     if(G.gear.quant&&!(G.bot&&G.bot.on)&&Math.random()<.2)log.push(B.startBot({prog:Math.random()<.5?'grid':'dca',i:Math.random()<.5?M.E:Math.floor(Math.random()*M.N),cap:.1,pre:Math.floor(Math.random()*3)}).msg);
      const oe=B.listedOpt();if(Math.random()<.35){const u=Math.random()<.5?M.N:Math.floor(Math.random()*M.N);const{ks}=B.strikesFor(u);log.push(B.tradeOpt(u,Math.random()<.5?'C':'P',rnd(ks),rnd(oe),Math.random()<.75?1:-1).msg)}
     }catch(e){return{err:e.message+' '+e.stack}}
     return{eq:B.equity(),log}});
    if(r.err)ok(false,'交易出错 第'+day+'天 '+r.err);
    ok(Number.isFinite(r.eq),'第'+day+'天总资产有限');
-   const tab=tabs[day%tabs.length];await p.click(`#tabs [data-tab=${tab}]`).catch(()=>{});
-   if(day%17===0){await p.click('#tabs [data-tab=market]');await p.click('table.q tbody tr');await p.waitForTimeout(30);await p.click('[data-act=cmode][data-m=k60]').catch(()=>{});}
-   if(day%23===0){await p.click('#tabs [data-tab=market]');await p.click('table.q tbody tr');await p.click('[data-act=obuy]');await p.waitForSelector('#sheet.on');await p.click('[data-act=qfrac][data-f="0.25"]');await p.click('[data-act=sgo]');await p.waitForTimeout(30);if(await p.isVisible('#sheet.on'))await p.click('#veil')}
+   await closeAll();const tab=tabs[day%tabs.length];await p.click(`#tabs [data-tab=${tab}]`,{timeout:5000}).catch(()=>{});
+   if(day%17===0){await closeAll();await p.click('#tabs [data-tab=market]');await p.click('table.q tbody tr');await p.waitForTimeout(30);await p.click('[data-act=cmode][data-m=k60]').catch(()=>{});}
+   if(day%23===0){await closeAll();await p.click('#tabs [data-tab=market]');await p.click('table.q tbody tr');await p.click('[data-act=obuy]');await p.waitForSelector('#sheet.on');await p.click('[data-act=qfrac][data-f="0.25"]');await p.click('[data-act=sgo]');await p.waitForTimeout(30);await closeAll();if(await p.isVisible('#sheet.on'))await p.click('#veil',{timeout:3000}).catch(()=>p.evaluate(()=>document.getElementById('veil').click()))}
   }
   await p.evaluate(()=>{const B=__bri;B.skipToClose()});
   const inv=await p.evaluate(()=>{const B=__bri,G=B.G;const bad=[];if(!Number.isFinite(G.cash))bad.push('cash');
    for(const e in G.fut)if(+e<G.day||(+e===G.day&&G.closed))bad.push('过期期货 '+e);for(const k in G.opt)if(G.opt[k].e<G.day||(G.opt[k].e===G.day&&G.closed))bad.push('过期期权 '+k);
    for(const i in G.st)if(!G.st[i].q||!Number.isFinite(G.st[i].avg))bad.push('持仓 '+i);
+   if(G.bot&&!(G.bot.cost<=G.bot.cap*1.02+1&&G.bot.q>=0))bad.push('量化机超出了分给它的钱 '+JSON.stringify({cost:G.bot.cost,cap:G.bot.cap,q:G.bot.q}));if(!(G.cash>-1e9))bad.push('现金');
    for(const o of G.orders){if(!(o.q>0&&o.px>0))bad.push('挂单 '+JSON.stringify(o));if(o.k==='f'&&(o.e<G.day||(o.e===G.day&&G.closed)))bad.push('过期合约的挂单 '+o.e)}
    if(G.closed&&!Number.isFinite(G.eq[G.day]))bad.push('eq');if(!(G.units>0)||!Number.isFinite(B.perfEq()))bad.push('份额 / 净值');if(G.closed&&!Number.isFinite(G.aum[G.day]))bad.push('规模');return bad});
   ok(inv.length===0,'不变式 第'+day+'天：'+inv.join(','));
@@ -147,8 +156,9 @@ let closeAll=async()=>{};
  const end=await p.evaluate(()=>{const G=__bri.G;return{over:G.over,day:G.day,res:G.result,trades:G.trades.length,liqs:G.liqs}});
  ok(end.over,'对局结束');ok(end.res&&Number.isFinite(end.res.fin)&&Number.isFinite(end.res.ret),'结算结果有限');
  ok(await p.isVisible('#scr-end'),'结算屏可见');ok(await p.isVisible('.stmt .stamp'),'对账单上盖了评级章');
- {const cl=await p.evaluate(()=>{const r=__bri.G.result,b=document.getElementById('end-body').textContent;return{client:r.client,ret:r.ret,fin:r.fin,nav:r.nav,flows:__bri.G.flows.length,b:/期末规模/.test(b)&&/规模增长/.test(b)&&/净值收益/.test(b)&&/按规模增长/.test(b)}});
+ {const cl=await p.evaluate(()=>{const r=__bri.G.result||{},b=document.getElementById('end-body').textContent;return{client:r.client,ret:r.ret,fin:r.fin,nav:r.nav,flows:__bri.G.flows.length,b:/期末规模/.test(b)&&/规模增长/.test(b)&&/净值收益/.test(b)&&/按规模增长/.test(b)}});
   ok(cl.client===1&&cl.b&&Math.abs(cl.ret-(cl.fin/1e6-1))<1e-9&&cl.flows>0,'代客理财的对账单：期末规模、规模增长、净值收益，评级按规模增长 '+JSON.stringify(cl))}
+ {const sp=await p.evaluate(()=>({spent:__bri.G.shop.spent,line:/商场消费/.test(document.getElementById('end-body').textContent)}));ok(!sp.spent||sp.line,'机器人在商场花了钱，对账单上有「商场消费」 '+JSON.stringify(sp))}
  await p.evaluate(()=>{__bri.SET.mode='self';localStorage.setItem('bri-set-v1',JSON.stringify(Object.assign({},__bri.SET,{mode:'self'})))});
  // ㉑ 对账单：评级拆开写（最终那一行就是结果里的评级），章上盖交易风格，风格图画出来了；结算屏上不许挂着周报 / 技能窗
  await p.waitForTimeout(200);
@@ -332,6 +342,115 @@ let closeAll=async()=>{};
  ok(cf.out.amt<0&&cf.out.sold>0&&cf.out.cash>=-1&&cf.out.cash0< -cf.out.amt&&Math.abs(cf.out.navd)<.003,'赎回：现金不够就卖股票，净值只差一点滑点 '+JSON.stringify(cf.out));
  ok(Math.abs(cf.same)<=.0051*cf.sameAum,'大盘一样跌的时候客户不走（只剩每周那一点随机的进出，不超过规模的 0.5%）：'+cf.same);ok(cf.series,'代客理财每天收盘记的是净值口径，不是规模');ok(cf.self,'自营模式里净值口径就是总资产');
  await closeAll();
+ // ㉖ 商场。能花的钱是现金和可用保证金里小的那个；买东西扣现金、算进收益，但不算回撤（风控线不动）；内幕每周限两张、第二张翻倍、下周重置；
+ //    分析师报告和「研究所的朋友」一个口径；估值报告的数就是市场里记的那一份；换任务券先于星星用；律师打点只在被盯着时卖；猎头每次贵一半；
+ //    保证金保险挡一次盘中强平、一次只能有一张；借券优先权让借不到券的股票能空；风控软件 Lv1 仓位跟一笔 -8% 的止损、数量跟着变、平掉就撤；
+ //    Lv2 杠杆超过 2.5 倍按比例减到 2 倍左右；量化交易机的网格买在格子上、涨回上一格卖（每一圈都赚）、不超出分给它的钱、跌穿最低一格就停；定投每周一份、买完就停
+ const sh=await p.evaluate(()=>{const B=__bri,o={};B.SET.pauseMajor=false;B.SET.events=false;
+  const fresh=(seed,era)=>{B.startGame(seed,era||'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);return B.G};
+  // 能花的钱：空到保证金用光（现金很多、可用保证金几乎没有），能花的是小的那个，比它贵、比现金便宜得多的东西也买不了；
+  // 反过来只买不借（可用保证金比现金多），能花的就是现金
+  let G=fresh(3130);{const H=B.htbList();let i=0;while(H.includes(i)||B.stHalted(i))i++;B.sellStock(i,Math.floor(B.equity()*1.9/B.spot(i)));let k=0;while(B.sellStock(i,10).ok&&k++<4000);
+   const sp=B.spendable(),cash=G.cash,av=B.avail(),r=B.buyItem('tip');o.sp={eq:sp===Math.min(cash,av),lt:sp<cash/10,sp,cash,buy:r.ok}}
+  G=fresh(3134);{let j=0;while(B.stHalted(j))j++;B.buyStock(j,Math.floor(B.equity()*.5/B.spot(j)));o.sp2={sp:B.spendable(),cash:G.cash,av:B.avail()}}
+  G=fresh(3131);const c0=G.cash;
+  const r1=B.buyItem('tip'),r2=B.buyItem('tip'),r3=B.buyItem('tip');o.tip={p1:r1.price,p2:r2.price,ok3:r3.ok,msg3:r3.msg,intel:G.intel,paid:c0-G.cash};o.rk=B.riskNow().dd;
+  B.skipToClose();o.dd={mdd:G.mdd,gap:G.eqx[G.day]-G.eq[G.day],hit:G.ddHit};
+  let g=0;const w1=B.dOf(G.day).wk;while((G.closed||B.dOf(G.day).wk===w1)&&g++<30)B.skipToClose();o.tipNext=B.buyItem('tip').price;
+  const L=B.reportList();o.repWin={win:L.every(j=>B.nextEarn(j).rd-G.day<=B.RPT_DAYS),far:[...Array(B.M.N).keys()].filter(j=>{const ne=B.nextEarn(j);return ne&&ne.rd-G.day>B.RPT_DAYS}).length};
+  if(L.length){const i=L[0],rf=B.reportFor(i),r=B.buyItem('report',i);o.rep={ok:r.ok,good:(G.tips[i+':'+rf.d]||{}).good,want:B.tipGood(i,rf.d),again:B.reportList().includes(i)}}else o.rep={none:1};
+  {const i=2,d=G.closed?G.day:G.day-1,r=B.buyItem('value',i);o.val={ok:r.ok,g:G.vals[i]&&G.vals[i].g,want:Math.exp(B.M.fvg[i][d])-1}}
+  G.stars=3;B.buyItem('ticket');const wk=B.dOf(G.closed?G.day+1:G.day).wk;B.UI.offerWk=wk;B.UI.offer=B.misOffer(wk);o.tix={ok:B.rerollMis(),tix:G.rrTix,stars:G.stars};
+  G.heat=0;o.law0=B.buyItem('lawyer').ok;G.heat=2;o.law1=B.buyItem('lawyer').ok;o.heat=G.heat;
+  const h1=B.buyItem('hunter');o.huntModal=document.getElementById('modal').classList.contains('on')&&/猎头/.test(document.querySelector('#modal .wt').textContent);document.getElementById('modal').classList.remove('on');G.perkPend=0;
+  const h2=B.buyItem('hunter');document.getElementById('modal').classList.remove('on');G.perkPend=0;o.hunt={p1:h1.price,p2:h2.price};
+  G.cash=1000;o.poor=B.buyItem('tip').msg;
+  // 估值报告开盘时买：今天还没收盘，用的是昨天收盘的那一份
+  G=fresh(3133);{const i=3,r=B.buyItem('value',i);o.val0={ok:r.ok,closed:G.closed,d:G.vals[i]&&G.vals[i].d,g:G.vals[i]&&G.vals[i].g,want:Math.exp(B.M.fvg[i][G.day-1])-1}}
+  B.skipToClose();{const i=4,r=B.buyItem('value',i);o.val1={ok:r.ok,closed:G.closed,d:G.vals[i]&&G.vals[i].d,day:G.day,g:G.vals[i]&&G.vals[i].g,want:Math.exp(B.M.fvg[i][G.day])-1}}
+  // 代客理财：商场的钱是基金的费用，按净值口径记（客户加了一倍钱，买 $12,000 的东西净值只少一半那么多），也不算回撤
+  G=fresh(3132);G.client=1;G.cash+=B.START_CASH;G.units+=B.START_CASH;B.buyItem('tip');o.cl={pe:B.perfEq(),ps:G.shop.pspent,dd:B.riskNow().dd,S:B.START_CASH};
+  // 分析师报告 / 研究所说的「几成准」：拿十个市场里每一次财报的真实结果对一遍
+  {let n=0,hit=0;for(let s=0;s<10;s++){B.startGame(4400+s*7,['consumer','ai','crisis'][s%3],'normal',false);document.getElementById('modal').classList.remove('on');const M=B.M;
+   for(let i=0;i<M.N;i++)for(const gd of M.stocks[i].earn){n++;hit+=B.tipGood(i,gd)===(((M.stocks[i].esur||{})[gd]||0)>=0)}}o.acc={n,r:hit/n,want:B.TIP_ACC}}
+  return o});
+ ok(sh.sp.eq&&sh.sp.lt&&sh.sp.sp<12000&&!sh.sp.buy,'能花的钱 = 现金和可用保证金里小的那个：空到保证金用光，现金很多也买不了内幕消息 '+JSON.stringify(sh.sp));
+ ok(sh.sp2.sp===sh.sp2.cash&&sh.sp2.cash<sh.sp2.av,'能花的钱 = 现金和可用保证金里小的那个：只买不借，能花的就是现金 '+JSON.stringify(sh.sp2));
+ ok(sh.rk===0,'商场花的钱当场也不算回撤（风控条）：'+sh.rk);
+ ok(sh.tip.p1===12000&&sh.tip.p2===24000&&!sh.tip.ok3&&/卖完/.test(sh.tip.msg3)&&sh.tip.intel===2&&sh.tip.paid===36000,'内幕消息：$12,000、第二张 $24,000、第三张这周卖完了 '+JSON.stringify(sh.tip));
+ ok(sh.dd.mdd===0&&sh.dd.hit===0&&Math.abs(sh.dd.gap-36000)<1e-6,'商场花的钱不算回撤，风控线不动 '+JSON.stringify(sh.dd));ok(sh.tipNext===12000,'内幕消息下周恢复原价');
+ ok(sh.rep.none||(sh.rep.ok&&sh.rep.good===sh.rep.want&&!sh.rep.again),'分析师报告和研究所一个口径，同一只同一次财报不卖第二份 '+JSON.stringify(sh.rep));
+ ok(sh.repWin.win&&sh.repWin.far>0,'分析师报告只卖最近几个交易日内要发财报的 '+JSON.stringify(sh.repWin));
+ ok(sh.acc.n>=150&&Math.abs(sh.acc.r-sh.acc.want)<.1,'分析师报告 / 研究所说的准确率和真实结果对得上 '+JSON.stringify(sh.acc));
+ ok(sh.val0.ok&&!sh.val0.closed&&sh.val0.d===0&&Math.abs(sh.val0.g-sh.val0.want)<1e-9,'估值报告不偷看今天的收盘：开盘时买到的是昨天收盘的数 '+JSON.stringify(sh.val0));
+ ok(sh.val1.ok&&sh.val1.closed&&sh.val1.d===sh.val1.day&&Math.abs(sh.val1.g-sh.val1.want)<1e-9,'估值报告收盘以后买：用的是今天收盘的数 '+JSON.stringify(sh.val1));
+ ok(Math.abs(sh.cl.pe+sh.cl.ps-sh.cl.S)<1e-6&&Math.abs(sh.cl.ps-6000)<1e-6&&sh.cl.dd===0,'代客理财：商场的钱按净值口径记、不算回撤 '+JSON.stringify(sh.cl));
+ ok(sh.val.ok&&Math.abs(sh.val.g-sh.val.want)<1e-6,'估值报告的数就是市场里记的那一份 '+JSON.stringify(sh.val));
+ ok(sh.tix.ok&&sh.tix.tix===0&&sh.tix.stars===3,'换任务券先于星星用 '+JSON.stringify(sh.tix));ok(!sh.law0&&sh.law1&&sh.heat===1,'律师打点：没被盯着不卖，买了关注 -1');
+ ok(sh.hunt.p1===40000&&sh.hunt.p2===60000&&sh.huntModal,'猎头 $40,000、下一次 $60,000，弹的是猎头的窗 '+JSON.stringify(sh.hunt));ok(/不够/.test(sh.poor),'钱不够买不了：'+sh.poor);
+ const sh2=await p.evaluate(()=>{const B=__bri,o={};B.SET.pauseMajor=false;B.SET.events=false;
+  B.startGame(777,'crisis','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);let G=B.G;
+  o.ins=B.buyItem('insure').ok;o.ins2=B.buyItem('insure').ok;const fe=B.listedFut()[0];while(B.tradeFut(fe,1).ok);G.cash-=G.cash*.9;const l0=G.liqs;B.step();o.insr={liq:G.liqs-l0,ins:G.ins,mcall:!!G.mcall};
+  for(let s2=1;s2<300&&!o.borrow;s2++){B.startGame(s2*41+3,'ai','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);G=B.G;const L=B.htbList();if(!L.length)continue;
+   const i=L[0],before=B.sellStock(i,5).ok,r=B.buyItem('borrow',i),after=B.sellStock(i,5).ok;o.borrow={before,ok:r.ok,after}}
+  B.startGame(5252,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);G=B.G;
+  B.buyItem('risk');let a=0;while(B.stHalted(a))a++;B.buyStock(a,100);const so=()=>G.orders.filter(x=>x.auto&&x.i===a),s1=so()[0];
+  o.r1={n:so().length,q:s1&&s1.q,px:s1&&s1.px,want:Math.round(Math.min(G.st[a].avg*(1-B.AUTO_STOP),B.spot(a)*.99)*100)/100,side:s1&&s1.side,type:s1&&s1.type};
+  B.sellStock(a,40);o.r2=so()[0]&&so()[0].q;B.sellStock(a,60);o.r3=so().length;
+  B.buyItem('risk');const e=B.listedFut()[0];let k=0;while(B.grossLev()<3.2&&k++<300)B.tradeFut(e,1);o.lev0=B.grossLev();B.step();o.lev1=B.grossLev();
+  return o});
+ ok(sh2.ins&&!sh2.ins2&&sh2.insr.liq===0&&sh2.insr.ins===0&&sh2.insr.mcall,'保证金保险：一次一张，挡住一次盘中强平、改成追保 '+JSON.stringify(sh2.insr));
+ ok(sh2.borrow&&!sh2.borrow.before&&sh2.borrow.ok&&sh2.borrow.after,'借券优先权：借不到券的股票买了就能空 '+JSON.stringify(sh2.borrow));
+ ok(sh2.r1.n===1&&sh2.r1.q===100&&sh2.r1.side===-1&&sh2.r1.type==='stp'&&Math.abs(sh2.r1.px-sh2.r1.want)<1e-9,'风控软件 Lv1：买了股票就跟一笔成本下方 8% 的止损 '+JSON.stringify(sh2.r1));
+ ok(sh2.r2===60&&sh2.r3===0,'风控软件 Lv1：卖掉一部分止损跟着变，全卖了就撤 '+sh2.r2+' '+sh2.r3);
+ ok(sh2.lev0>2.5&&sh2.lev1<=2.3&&sh2.lev1>=1.6,'风控软件 Lv2：杠杆超过 2.5 倍按比例减到 2 倍左右 '+sh2.lev0.toFixed(2)+' → '+sh2.lev1.toFixed(2));
+ const qb=await p.evaluate(()=>{const B=__bri,o={};B.SET.pauseMajor=false;B.SET.events=false;let G;
+  // 网格：在几只股票上各开一台，跑 40 天，找一台买卖都有的
+  for(let i=0;i<12&&!o.grid;i++){B.startGame(6363,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);G=B.G;B.buyItem('quant');
+   const r=B.startBot({prog:'grid',i,cap:.1,pre:2});if(!r.ok)continue;const base=G.bot.base,st=B.BOT_PRE.grid[2];let g=0;while(G.day<40&&g++<200)B.skipToClose();
+   const tr=G.trades.filter(t=>/^量化/.test(t.desc)),buys=tr.filter(t=>/买入/.test(t.desc)),sells=tr.filter(t=>/卖出/.test(t.desc));if(!sells.length)continue;
+   o.grid={i,n:tr.length,buys:buys.length,sells:sells.length,real:G.bot.real,cost:G.bot.cost,cap:G.bot.cap,okTag:tr.every(t=>t.sym===i)}}
+  // 网格的格子：把基准挪到现价附近，手动跑一步（标准档，一格 2%）
+  B.startGame(6767,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);G=B.G;B.buyItem('quant');
+  {let i=0;while(B.stHalted(i)||B.luld(i))i++;B.startBot({prog:'grid',i,cap:.1,pre:1});const b=G.bot,st=B.BOT_PRE.grid[1],p=B.spot(i),lv=()=>b.lv.map((x,k)=>x?k:0).filter(Boolean).join('');
+   b.base=p/(1-st)*.999;B.botStep();const a1=lv();          // 现价比第 1 格高一点点：不买
+   b.base=p/(1-st)*1.001;B.botStep();const a2=lv();         // 现价比第 1 格低一点点：买第 1 格，只买这一格
+   b.base=p/(1-2*st)*1.001;B.botStep();const a3=lv();       // 跌过第 2 格：再买第 2 格
+   b.base=p*1.001;B.botStep();const a4=lv();               // 现价比基准低一点点：第 1 格还没涨回基准，不卖；第 2 格涨回第 1 格了，卖掉
+   b.base=p*.999;B.botStep();const a5=lv();                // 涨过基准：第 1 格也卖掉
+   o.lv={a1,a2,a3,a4,a5,q:b.q,cost:Math.round(b.cost),n:b.n};
+   b.base=p/(1-2*st)*1.001;B.botStep();const q0=b.q;B.sellStock(i,(G.st[i]||{q:0}).q);b.base=p*.5;B.botStep();   // 买了两格，你全卖了；基准挪远，这一步不会再买
+   o.sync={q0,q:b.q,cost:b.cost,lv:lv(),log:b.log.slice(0,3).join(' | ')}}
+  // 定投：你自己卖掉一半，机器的账也只剩一半
+  B.startGame(6868,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);G=B.G;B.buyItem('quant');
+  {let i=0;while(B.stHalted(i)||B.luld(i))i++;B.startBot({prog:'dca',i,cap:.1,pre:1});B.botStep();const q0=G.bot.q,c0=G.bot.cost,h=Math.floor(q0/2);B.sellStock(i,q0-h);B.botStep();o.dsync={q0,h,q:G.bot.q,c0,cost:G.bot.cost}}
+  // 跌穿最低一格就停
+  B.startGame(6464,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);G=B.G;B.buyItem('quant');B.startBot({prog:'grid',i:B.M.E,cap:.1,pre:1});G.bot.base=B.spot(B.M.E)*1.3;
+  while(G.tick<B.BOT_EVERY)B.step();o.stop={on:G.bot.on,cost:G.bot.cost,cap:G.bot.cap};
+  // 定投：激进档三周买完
+  B.startGame(6565,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);G=B.G;B.buyItem('quant');B.startBot({prog:'dca',i:B.M.E,cap:.1,pre:2});
+  let g=0;while(G.day<30&&g++<200)B.skipToClose();const dc=G.trades.filter(t=>/^量化/.test(t.desc));o.dca={n:dc.length,on:G.bot.on,cost:G.bot.cost,cap:G.bot.cap,wks:new Set(dc.map(t=>B.dOf(t.d).wk)).size};
+  o.noGear=(B.startGame(6666,'consumer','normal',false),document.getElementById('modal').classList.remove('on'),B.openDay(1),B.startBot({prog:'grid',i:0,cap:.1,pre:1}).ok);
+  return o});
+ ok(qb.grid&&qb.grid.okTag&&qb.grid.buys>0&&qb.grid.sells>0&&qb.grid.real>0&&qb.grid.cost<=qb.grid.cap*1.02,'量化机网格：跌一格买、涨回上一格卖，每一圈都赚，不超出分给它的钱 '+JSON.stringify(qb.grid));
+ ok(qb.stop.on===0&&qb.stop.cost<=qb.stop.cap*1.02,'量化机网格：跌穿最低一格就停手 '+JSON.stringify(qb.stop));
+ ok(qb.lv.a1===''&&qb.lv.a2==='1'&&qb.lv.a3==='12'&&qb.lv.a4==='1'&&qb.lv.a5===''&&qb.lv.q===0&&qb.lv.cost===0&&qb.lv.n===4,'量化机网格的格子：往下一格才买第一份、跌两格买两份、涨回上一格才卖 '+JSON.stringify(qb.lv));
+ ok(qb.sync.q0>0&&qb.sync.q===0&&Math.abs(qb.sync.cost)<1e-6&&qb.sync.lv===''&&/你自己卖掉了 \d+ 股/.test(qb.sync.log),'量化机网格：你自己卖掉机器买的股票，机器的账跟着清掉 '+JSON.stringify(qb.sync));
+ ok(qb.dsync.q0>1&&qb.dsync.q===qb.dsync.h&&Math.abs(qb.dsync.cost-qb.dsync.c0*qb.dsync.h/qb.dsync.q0)<1e-6,'量化机定投：你自己卖掉一半，机器的账也只剩一半 '+JSON.stringify(qb.dsync));
+ ok(qb.dca.n===3&&qb.dca.wks===3&&qb.dca.on===0&&qb.dca.cost<=qb.dca.cap*1.01&&qb.dca.cost>=qb.dca.cap*.95,'量化机定投：激进档三周三笔、钱用完就停 '+JSON.stringify(qb.dca));
+ ok(qb.noGear===0,'没买量化交易机开不了机');
+ // 界面：商场三个分类都画得出来；挑股票的窗；买了量化机能在设备页里点启动
+ await closeAll();await p.click('#tabs [data-tab=shop]');
+ {const cats=[];for(const k of['info','svc','gear']){await p.click(`[data-act=shopcat][data-k=${k}]`);cats.push(await p.$$eval('#sh-list .pos.shop',a=>a.length))}
+  ok(cats.join(',')==='3,5,2','商场三类：情报 3、服务 5、设备 2（'+cats+'）');
+  await p.evaluate(()=>{__bri.G.cash=5e5});await p.click('[data-act=shopcat][data-k=info]');await p.click('[data-act=shoppick][data-id=value]');await p.waitForSelector('#modal.on');
+  const n=await p.$$eval('#modal [data-act=pickbuy]',a=>a.length);await p.click('#modal [data-act=pickbuy]');await p.waitForTimeout(60);const txt=await p.isVisible('#modal.on')?await p.textContent('#modal .wb'):'';
+  ok(n>0&&/比合理价/.test(txt),'估值报告：先挑一只、再出结果（'+n+' 只可挑）');await closeAll();
+  await p.click('[data-act=shopcat][data-k=gear]');const qbtn=await p.$('[data-act=buy][data-id=quant]');if(qbtn&&!(await qbtn.isDisabled()))await qbtn.click();await closeAll();
+  const go=await p.$('[data-act=botgo]');if(go)await go.click();ok(await p.evaluate(()=>!!(__bri.G.bot&&__bri.G.bot.on)),'设备页里点启动，量化机就跑起来了');
+  {const dd=await p.evaluate(()=>{const m={};for(const e of document.querySelectorAll('[id]'))m[e.id]=(m[e.id]||0)+1;return Object.keys(m).filter(k=>m[k]>1)});ok(!dd.length,'商场页没有重复 id '+dd)}
+  {const sb=await sprBad();ok(!sb.length,'图集：商场的图都在 '+sb.join(' '))}}
+ await closeAll();
  // ㉓ 挂单。限价单盘中穿过按限价成交；止损单按触发那一根的价格成交；开盘跳空都按开盘价；
  //    平仓单在仓位没了时自动撤掉、不开反向仓位；暂停期间不触发、恢复那一刻按恢复价；价格挂错（限价买高于现价、止损卖高于现价）被拒；
  //    期货止损；期货合约到期，挂单一起撤掉。成交价写在成交记录的 px 上
@@ -411,9 +530,9 @@ let closeAll=async()=>{};
  d=await dupIds();em=await emptyCells();ok(!d.length,'期权下单：没有重复 id '+d);ok(!em.length,'期权下单：格子都有数 '+em);await p.click('#sheet .x');
  ok(/%/.test(await p.textContent('#ov-s')),'关掉期权面板后，期权链头上的标的涨跌幅还在');
  // ⑬ 桌宠：今天跌 5% 是哭脸、涨 5% 是开心，换表情时冒一句话；结束时别把账户状态弄乱
- const pet=await p.evaluate(()=>{const B=__bri,G=B.G,$=s=>document.querySelector(s);const keep=G.eq[G.day-1],cl=G.closed;G.closed=false;const eq=B.equity();
-  G.eq[G.day-1]=eq/0.95;B.UI.tick();const a=$('#g-pet').className,say=$('#g-say').classList.contains('on')&&$('#g-say').textContent.trim().length>0;
-  G.eq[G.day-1]=eq/1.05;B.UI.tick();const b=$('#g-pet').className;G.eq[G.day-1]=keep;G.closed=cl;B.UI.tick();return{a,b,say}});
+ const pet=await p.evaluate(()=>{const B=__bri,G=B.G,$=s=>document.querySelector(s);const keep=G.eq[G.day-1],kx=G.eqx[G.day-1],cl=G.closed;G.closed=false;const eq=B.equity();
+  G.eq[G.day-1]=G.eqx[G.day-1]=eq/0.95;B.UI.tick();const a=$('#g-pet').className,say=$('#g-say').classList.contains('on')&&$('#g-say').textContent.trim().length>0;
+  G.eq[G.day-1]=G.eqx[G.day-1]=eq/1.05;B.UI.tick();const b=$('#g-pet').className;G.eq[G.day-1]=keep;G.eqx[G.day-1]=kx;G.closed=cl;B.UI.tick();return{a,b,say}});
  ok(/\bpt-cry\b/.test(pet.a),'今天跌 5%：桌宠哭脸 '+pet.a);ok(/\bpt-joy\b/.test(pet.b),'今天涨 5%：桌宠开心 '+pet.b);ok(pet.say,'桌宠换表情时说一句话');
  {const sb=await sprBad();ok(!sb.length,'图集：游戏屏的图都在 '+sb.join(' '))}
  const tk=await p.$$eval('#g-ticker i',a=>a.map(e=>e.textContent));ok(tk.length===2&&tk[0]&&tk[0]===tk[1],'跑马灯两份同样的字');
