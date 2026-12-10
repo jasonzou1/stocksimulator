@@ -452,10 +452,10 @@ table.q .spk{width:68px}
 @media(max-width:559px){.endm .big:not(.pri){font-size:12px;padding:6px 4px}}
 #side>.wt{position:sticky;top:0;z-index:2}
 /* 头上的风控条：回撤、三道风控线（三个小方块，过一道空一个，盘中快过线了会闪）、杠杆、这周的任务 */
-.hud{display:flex;align-items:center;gap:12px;padding:0 8px 5px;font-size:12px;line-height:18px;white-space:nowrap;overflow:hidden;cursor:pointer}
+.hud{display:flex;width:100%;border:0;background:none;text-align:left;align-items:center;gap:12px;padding:0 8px 5px;font-size:12px;line-height:18px;white-space:nowrap;overflow:hidden;cursor:pointer}
 .hud .hd3{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:right}
 .pips{display:inline-flex;gap:3px;vertical-align:-1px;margin-left:4px}
-.pips i{width:10px;height:10px;border:2px solid var(--line);background:var(--acc)}
+.pips i{width:10px;height:10px;border:2px solid var(--ink);background:var(--acc)}
 .pips i.near{background:var(--warn)}
 .pips i.lost{background:var(--paper)}
 @media(prefers-reduced-motion:no-preference){.pips i.near{animation:blk 1s steps(2) infinite}}
@@ -518,7 +518,7 @@ table.q .spk{width:68px}
    <button class="pet" data-act="pet" aria-label="韭菜酱"><i class="spr pt-idle bust" id="g-pet"></i></button>
    <div class="lcd"><div class="clock" id="g-clock"></div><div class="lcdr"><div class="eq"><span class="gh" id="g-eqg" aria-hidden="true"></span><span id="g-eq"></span></div><div class="eqdw"><span class="eqd-l">今日</span><span class="eqd" id="g-eqd"></span></div></div></div>
   </div>
-  <div class="hud" data-act="riskinfo" role="button" aria-label="风控和任务"><span>回撤 <b class="n" id="g-dd">0.0%</b><i class="pips" id="g-pips"><i></i><i></i><i></i></i></span><span>杠杆 <b class="n" id="g-lev">0.0</b>倍</span><span class="hd3" id="g-mis"></span></div>
+  <button class="hud" data-act="riskinfo" title="风控和任务"><span>回撤 <b class="n" id="g-dd">0.0%</b><i class="pips" id="g-pips"><i></i><i></i><i></i></i></span><span>杠杆 <b class="n" id="g-lev">0.0</b>倍</span><span class="hd3" id="g-mis"></span></button>
   <div class="dayb"><b id="g-dprog"></b><i id="g-tprog"></i></div>
   <div class="say bub" id="g-say" aria-live="polite"></div>
  </header>
