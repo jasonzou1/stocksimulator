@@ -1,4 +1,4 @@
-// 百日行情 冒烟门：整局机器人 + 不变式 + 评级规则、周任务、技能、挂单、速度、内幕消息、随机事件。任何一条不满足就退出码 1。
+// 百日行情 冒烟门：整局机器人（代客理财模式）+ 不变式 + 评级规则、周任务、技能、挂单、速度、内幕消息、随机事件、客户资金。任何一条不满足就退出码 1。
 // 跑法：NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node tests/smoke.js
 const {chromium}=require('playwright');const path=require('path');
 // SIM_FILE=别的副本 可以拿改坏的页面验这道门会不会红
@@ -71,6 +71,7 @@ let closeAll=async()=>{};
  ok(txt.length===0,'新闻、天鹅、股票代码都完整：'+txt.join('; '));
  // ③ 开新一局，走界面：开局窗里给三个第一周的任务，点一张就开盘，这周的任务就是那一张
  await p.click('.dico[data-act=new]');await p.waitForSelector('#modal.on');
+ await p.click('[data-act=setmode][data-k=client]');ok(await p.evaluate(()=>__bri.G.client===1&&__bri.SET.mode==='client'),'开局窗里切到代客理财');
  {const ids=await p.$$eval('#modal .misc',a=>a.map(e=>e.dataset.id));ok(ids.length===3,'开局窗给三个第一周的任务 '+ids);
   if(ids.length===3)await p.click(`#modal .misc[data-id=${ids[2]}]`);else await p.click('#modal [data-act=mclose]');
   const s=await p.evaluate(()=>{const G=__bri.G;return{id:G.wm&&G.wm.id,day:G.day,closed:G.closed,on:document.getElementById('modal').classList.contains('on')}});
@@ -139,13 +140,16 @@ let closeAll=async()=>{};
    for(const e in G.fut)if(+e<G.day||(+e===G.day&&G.closed))bad.push('过期期货 '+e);for(const k in G.opt)if(G.opt[k].e<G.day||(G.opt[k].e===G.day&&G.closed))bad.push('过期期权 '+k);
    for(const i in G.st)if(!G.st[i].q||!Number.isFinite(G.st[i].avg))bad.push('持仓 '+i);
    for(const o of G.orders){if(!(o.q>0&&o.px>0))bad.push('挂单 '+JSON.stringify(o));if(o.k==='f'&&(o.e<G.day||(o.e===G.day&&G.closed)))bad.push('过期合约的挂单 '+o.e)}
-   if(G.closed&&!Number.isFinite(G.eq[G.day]))bad.push('eq');return bad});
+   if(G.closed&&!Number.isFinite(G.eq[G.day]))bad.push('eq');if(!(G.units>0)||!Number.isFinite(B.perfEq()))bad.push('份额 / 净值');if(G.closed&&!Number.isFinite(G.aum[G.day]))bad.push('规模');return bad});
   ok(inv.length===0,'不变式 第'+day+'天：'+inv.join(','));
   if(fails.length>8)break;
  }
  const end=await p.evaluate(()=>{const G=__bri.G;return{over:G.over,day:G.day,res:G.result,trades:G.trades.length,liqs:G.liqs}});
  ok(end.over,'对局结束');ok(end.res&&Number.isFinite(end.res.fin)&&Number.isFinite(end.res.ret),'结算结果有限');
  ok(await p.isVisible('#scr-end'),'结算屏可见');ok(await p.isVisible('.stmt .stamp'),'对账单上盖了评级章');
+ {const cl=await p.evaluate(()=>{const r=__bri.G.result,b=document.getElementById('end-body').textContent;return{client:r.client,ret:r.ret,fin:r.fin,nav:r.nav,flows:__bri.G.flows.length,b:/期末规模/.test(b)&&/规模增长/.test(b)&&/净值收益/.test(b)&&/按规模增长/.test(b)}});
+  ok(cl.client===1&&cl.b&&Math.abs(cl.ret-(cl.fin/1e6-1))<1e-9&&cl.flows>0,'代客理财的对账单：期末规模、规模增长、净值收益，评级按规模增长 '+JSON.stringify(cl))}
+ await p.evaluate(()=>{__bri.SET.mode='self';localStorage.setItem('bri-set-v1',JSON.stringify(Object.assign({},__bri.SET,{mode:'self'})))});
  // ㉑ 对账单：评级拆开写（最终那一行就是结果里的评级），章上盖交易风格，风格图画出来了；结算屏上不许挂着周报 / 技能窗
  await p.waitForTimeout(200);
  const stm=await p.evaluate(()=>{const r=__bri.G.result,$=s=>document.querySelector(s),c=$('#cv-sty');let px=0;if(c){const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;for(let i=3;i<d.length;i+=4)if(d[i])px++}
@@ -301,6 +305,32 @@ let closeAll=async()=>{};
   if(sd){await p.waitForSelector('#modal.on');await p.click('#modal .misc');await p.waitForTimeout(60);const t=await p.isVisible('#modal.on')?(await p.textContent('#modal .wt')):'';const has=!!(await p.$('[data-act=pickev]'));
    if(await p.isVisible('#modal.on'))await p.click('#modal .wt [data-act=mclose]');const r=await p.evaluate(()=>{const G=__bri.G,l=G.evLog[G.evLog.length-1]||{};return{l,pend:G.evPend,def:(__bri.EVENTS.find(e=>e.id===l.id)||{}).def}});
    ok(has&&/\.txt/.test(t)&&r.l&&r.l.id===sd.id&&r.l.k===r.def&&r.pend===null,'周报关了接着弹事件，× 就是默认选项 '+t+' '+JSON.stringify(r))}}
+ await closeAll();
+ // ㉕ 客户资金（代客理财）。规则写死在门里：近四周跑赢大盘 10 个点 → 加 5%（封顶）；回撤比大盘多 23 个点 → 赎回 12%（封顶）；
+ //    跑输大盘 10 个点 → 赎回 3%；一周比大盘差 5 个点 → 再走 2%；跟大盘一模一样 → 不进不出。
+ //    账按份额记：申购不改净值；赎回现金不够就卖股票（成交记录写「赎回」），净值只差一点滑点；大盘一样跌的时候客户不走；
+ //    之后每天收盘记的是净值口径（不是规模）；自营模式里净值口径就是总资产
+ const cf=await p.evaluate(()=>{const B=__bri,o={},F=(a,b,c)=>{const r=B.flowRate(a,b,c,.5);return[+r.x.toFixed(4),r.why]};
+  o.rate=[F(.1,0,0),F(0,.23,0),F(-.1,0,0),F(0,0,-.05),F(0,0,0)];
+  B.SET.pauseMajor=false;B.SET.events=false;B.startGame(6464,'consumer','normal',false);document.getElementById('modal').classList.remove('on');const G=B.G;G.client=1;B.setMission('cash');B.openDay(1);
+  o.self=null;let g=0;while(!(G.closed&&B.dOf(G.day+1).wk!==B.dOf(G.day).wk&&G.day>=10)&&g++<80)B.skipToClose();const d=G.day,nav=()=>B.equity()/G.units;
+  // 申购：近四周净值涨 10%、大盘不动，回撤都是 0
+  G.peak=G.eq[d];G.ipeak=G.idx[d];G.eq[d-5]=G.eq[d];G.idx[d-5]=G.idx[d];G.wkEnd=d-5;const k4=Math.max(0,d-20);G.eq[k4]=G.eq[d]/1.1;G.idx[k4]=G.idx[d];
+  const n0=nav(),a0=B.equity(),f1=B.clientFlow(d);o.inflow={amt:f1&&f1.amt,why:f1&&f1.why,navd:nav()-n0,aum:B.equity()-a0};
+  // 赎回：九成仓位买股票，净值从高点回撤 23%、大盘没回撤 —— 现金不够付赎回，要卖股票
+  for(let i=0;i<6;i++){if(!B.stHalted(i))B.buyStock(i,Math.floor(B.equity()*.15/B.spot(i)))}G.eq[d]=B.perfEq();G.peak=G.eq[d]/(1-.23);G.ipeak=G.idx[d];G.eq[k4]=G.eq[d];G.eq[d-5]=G.eq[d];
+  const n1=nav(),c1=G.cash,nt=G.trades.length,f2=B.clientFlow(d);o.out={amt:f2&&f2.amt,cash0:Math.round(c1),cash:Math.round(G.cash),navd:(nav()-n1)/n1,sold:G.trades.slice(nt).filter(x=>/^赎回/.test(x.desc)).length};
+  // 大盘一样跌：两边都回撤 23%，客户不走
+  G.ipeak=G.idx[d]/(1-.23);G.eq[k4]=G.eq[d];G.idx[k4]=G.idx[d];const f3=B.clientFlow(d);o.same=f3?f3.amt:0;o.sameAum=B.equity();
+  // 之后每天收盘记的是净值口径
+  B.skipToClose();B.skipToClose();o.series=Math.abs(G.eq[G.day]-B.perfEq())<1e-6&&Math.abs(B.perfEq()-B.equity())>1;
+  B.startGame(6565,'consumer','normal',false);document.getElementById('modal').classList.remove('on');B.openDay(1);B.buyStock(0,10);o.self=B.perfEq()===B.equity()&&B.G.client===0;
+  return o});
+ const want=[[.05,'跑赢大盘'],[-.12,'回撤比大盘大太多'],[-.03,'跑输大盘太多'],[-.02,'这周比大盘差太多'],[0,null]];
+ cf.rate.forEach((r,k)=>ok(Math.abs(r[0]-want[k][0])<1e-9&&(!want[k][1]||r[1]===want[k][1]),'客户进出的规则 #'+(k+1)+'：'+r.join(' ')+'（应为 '+want[k].join(' ')+'）'));
+ ok(cf.inflow.amt>0&&cf.inflow.why==='跑赢大盘'&&Math.abs(cf.inflow.navd)<1e-12&&Math.abs(cf.inflow.aum-cf.inflow.amt)<1e-6,'申购：规模多了这笔钱，净值一点不变 '+JSON.stringify(cf.inflow));
+ ok(cf.out.amt<0&&cf.out.sold>0&&cf.out.cash>=-1&&cf.out.cash0< -cf.out.amt&&Math.abs(cf.out.navd)<.003,'赎回：现金不够就卖股票，净值只差一点滑点 '+JSON.stringify(cf.out));
+ ok(Math.abs(cf.same)<=.0051*cf.sameAum,'大盘一样跌的时候客户不走（只剩每周那一点随机的进出，不超过规模的 0.5%）：'+cf.same);ok(cf.series,'代客理财每天收盘记的是净值口径，不是规模');ok(cf.self,'自营模式里净值口径就是总资产');
  await closeAll();
  // ㉓ 挂单。限价单盘中穿过按限价成交；止损单按触发那一根的价格成交；开盘跳空都按开盘价；
  //    平仓单在仓位没了时自动撤掉、不开反向仓位；暂停期间不触发、恢复那一刻按恢复价；价格挂错（限价买高于现价、止损卖高于现价）被拒；

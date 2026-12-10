@@ -1,6 +1,7 @@
 // 报数工具（不是门）：几种打法在十个时代 × N 局里拿到的评级分布。看「梭哈」是不是最优解。
 // 按每天收盘价回测（不看盘中），强平按维持保证金算：期货 5.5%、融资买股 25%。
 // 有 __bri.gradeFinal（风控评级）就同时报新旧两种评级；没有就只报按收益率的旧评级。新评级按大盘同期的回撤比，机器人不做周任务（星星算 0）。
+// 有 __bri.flowRate 再报一列「代客理财」：同一条净值曲线，每个周五按游戏里的规则算客户申购 / 赎回，评级按管理规模（不算赎回时卖股票的滑点）。
 // 跑法：NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node tests/tools/styles.js [每个时代几局，默认 20]
 const {chromium}=require('playwright');const path=require('path');
 const FILE='file://'+(process.env.SIM_FILE?path.resolve(process.env.SIM_FILE):path.resolve(__dirname,'..','..','index.html'));
@@ -33,11 +34,15 @@ const r=await p.evaluate((SEEDS)=>{const B=__bri,T=B.T,TT=T+1,acc={};
   for(const[k,v]of Object.entries(curves)){let pk=v[0],mdd=0;for(const x of v){pk=Math.max(pk,x);mdd=Math.max(mdd,1-x/pk)}
    const ret=v[100]/E0-1,broke=v[100]<=0,old=broke?8:GR.indexOf((B.gradeOf?B.gradeOf(ret):null)?.[1]??'F');
    const nw=B.gradeFinal?GR.indexOf(B.gradeFinal({ret,mdd,mmdd,iret,stars:0,liqs:liq[k]?1:0,broke}).g[1]):null;
-   const a=acc[k]=acc[k]||{ret:[],mdd:[],old:[],nw:[]};a.ret.push(ret);a.mdd.push(mdd);a.old.push(old);if(nw!=null)a.nw.push(nw)}}
+   let aum=null,cg=null;if(B.flowRate&&!broke){let units=1e6,we=0,pk=v[0],ipk=iv[0];for(let d=1;d<100;d++){pk=Math.max(pk,v[d]);ipk=Math.max(ipk,iv[d]);if(v[d]<=0){units=0;break}
+     if(B.dOf(d+1).wk!==B.dOf(d).wk){const d4=Math.max(0,d-20),f=B.flowRate((v[d]/v[d4]-1)-(iv[d]/iv[d4]-1),(1-v[d]/pk)-(1-iv[d]/ipk),(v[d]/v[we]-1)-(iv[d]/iv[we]-1),.5);we=d;units*=1+f.x}}
+    aum=units*v[100]/1e6/1e6-1;cg=GR.indexOf(B.gradeFinal({ret:aum,mdd,mmdd,iret,stars:0,liqs:liq[k]?1:0,broke}).g[1])}else if(B.flowRate){aum=-1;cg=8}
+   const a=acc[k]=acc[k]||{ret:[],mdd:[],old:[],nw:[],aum:[],cg:[]};a.ret.push(ret);a.mdd.push(mdd);a.old.push(old);if(nw!=null)a.nw.push(nw);if(aum!=null){a.aum.push(aum);a.cg.push(cg)}}}
  const med=a=>{const s=a.slice().sort((x,y)=>x-y);return s[Math.floor(s.length/2)]};
  return Object.entries(acc).map(([k,a])=>({k,ret:med(a.ret),mdd:med(a.mdd),oldTop:a.old.filter(g=>g<=2).length/a.old.length,oldF:a.old.filter(g=>g>=7).length/a.old.length,oldAvg:a.old.reduce((x,y)=>x+y,0)/a.old.length,
-  nwTop:a.nw.length?a.nw.filter(g=>g<=2).length/a.nw.length:null,nwF:a.nw.length?a.nw.filter(g=>g>=7).length/a.nw.length:null,nwAvg:a.nw.length?a.nw.reduce((x,y)=>x+y,0)/a.nw.length:null}))},SEEDS);
+  nwTop:a.nw.length?a.nw.filter(g=>g<=2).length/a.nw.length:null,nwF:a.nw.length?a.nw.filter(g=>g>=7).length/a.nw.length:null,nwAvg:a.nw.length?a.nw.reduce((x,y)=>x+y,0)/a.nw.length:null,
+  aum:a.aum.length?med(a.aum):null,cTop:a.cg.length?a.cg.filter(g=>g<=2).length/a.cg.length:null,cAvg:a.cg.length?a.cg.reduce((x,y)=>x+y,0)/a.cg.length:null}))},SEEDS);
 const f=v=>v==null?'   —':(v*100).toFixed(0).padStart(4)+'%',g=v=>v==null?'  —':v.toFixed(2).padStart(5);
-console.log('打法'.padEnd(10),' 中位收益','中位回撤',' S以上(旧)','E/F(旧)','平均档(旧)',' S以上(新)','E/F(新)','平均档(新)','   （档：0=SSS … 8=F，越小越好）');
-for(const x of r)console.log(x.k.padEnd(10),f(x.ret).padStart(8),f(x.mdd).padStart(8),f(x.oldTop).padStart(9),f(x.oldF).padStart(8),g(x.oldAvg).padStart(9),f(x.nwTop).padStart(9),f(x.nwF).padStart(8),g(x.nwAvg).padStart(9));
+console.log('打法'.padEnd(10),' 中位收益','中位回撤',' S以上(旧)','E/F(旧)','平均档(旧)',' S以上(新)','E/F(新)','平均档(新)',' 代客:规模中位','S以上','平均档','   （档：0=SSS … 8=F，越小越好）');
+for(const x of r)console.log(x.k.padEnd(10),f(x.ret).padStart(8),f(x.mdd).padStart(8),f(x.oldTop).padStart(9),f(x.oldF).padStart(8),g(x.oldAvg).padStart(9),f(x.nwTop).padStart(9),f(x.nwF).padStart(8),g(x.nwAvg).padStart(9),f(x.aum).padStart(12),f(x.cTop).padStart(6),g(x.cAvg).padStart(7));
 await b.close()})();
