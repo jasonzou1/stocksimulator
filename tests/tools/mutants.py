@@ -17,7 +17,7 @@ GATE = os.path.join(ROOT, 'tests', 'smoke.js')
 NODE = os.environ.get('NODE', 'node')
 JOBS = int(os.environ.get('JOBS', '4'))
 
-# (批次, 名字, [(原文, 改成)], 预期红的那一行里有的字)
+# (批次, 名字, [(原文, 改成)], 预期红的那一行里有的字；几条里哪一条先红都算的，写成元组)
 M = []
 def add(batch, name, pairs, want):
     M.append((batch, name, pairs if isinstance(pairs, list) else [pairs], want))
@@ -58,7 +58,8 @@ add('orders', 'gap', ("const jump=gap||o.fz;", "const jump=false;"), '开盘跳�
 add('orders', 'ro', ("if(o.ro){if(pos*o.side>=0){UI.filled(o,null,'仓位已经没了');continue}q=Math.min(q,Math.abs(pos))}", ""), '平仓单：仓位没了就撤掉')
 add('orders', 'frozen', ("return stHalted(o.i)||luld(o.i)}", "return stHalted(o.i)}"), '个股暂停期间不成交')
 add('orders', 'fzplace', ("if(ordFrozen(o))o.fz=1;", ""), '个股暂停期间不成交')
-add('orders', 'expiry', ("for(const o of G.orders.filter(o=>o.k==='f'&&o.e<=d)){G.orders=G.orders.filter(x=>x!==o);UI.filled(o,null,'合约到期了')}", ""), '过期合约的挂单')
+# 机器人每天的不变式和专门那一条都盯着它，看机器人那局有没有碰上期货挂单到期，哪一条先红都算
+add('orders', 'expiry', ("for(const o of G.orders.filter(o=>o.k==='f'&&o.e<=d)){G.orders=G.orders.filter(x=>x!==o);UI.filled(o,null,'合约到期了')}", ""), ('过期合约的挂单', '期货合约到期'))
 add('orders', 'validate', (" if(ordHit(o,ordPx(o)))return o.type==='lmt'", " if(false)return o.type==='lmt'"), '价格挂错')
 add('orders', 'stopbar', ("else if(G.perks.disc&&!jump)px=o.px;", "else if(!jump)px=o.px;"), '按触发那一根的价格')
 add('orders', 'checkopen', (" deliverNews();\n checkOrders(true);", " deliverNews();"), '开盘跳空')
@@ -120,7 +121,8 @@ def run(m):
     open(f, 'w', encoding='utf-8').write(t)
     env = dict(os.environ, SIM_FILE=f)
     r = subprocess.run([NODE, GATE], env=env, capture_output=True, text=True, timeout=1800, cwd=ROOT)
-    hit = [l for l in r.stdout.splitlines() if '✗' in l and want in l]
+    wants = want if isinstance(want, tuple) else (want,)
+    hit = [l for l in r.stdout.splitlines() if '✗' in l and any(w in l for w in wants)]
     return name, r.returncode, bool(hit), (hit[0].strip()[:120] if hit else (r.stdout + r.stderr)[-240:].replace('\n', ' '))
 
 
