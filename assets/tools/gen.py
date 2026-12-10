@@ -1,20 +1,27 @@
 # 百日行情的像素素材：一次生成，挑图另做（pick.py）。
 #   PIXELLAB_API_KEY=dummy python3 -I gen.py [任务名…]      不给名字 = 全部；raw/<任务名>/ 里已经有图的跳过，不重复花额度
-# 画风参照全用项目方自己画的东西：角色照 assets/skin/ 的四张皮肤，图标照 assets/icon/ 的手绘图标（补成 16×16）。
+# 第一批图（ICONS / MASCOT / HEADS）的画风参照是项目方另一个游戏（heiwabouken 仓库，私有）里自己画的皮肤和图标，
+# 没有搬进这个公开仓库：要重跑那几样，HEIWA=那个仓库的本地路径。EDITS 只用 raw/ 里已经生成的图，不需要它。
 import json, os, sys
 from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import pl
 
-ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))      # 仓库根
 RAW = os.path.join(HERE, '..', 'raw')
-REF = os.path.join(HERE, '..', 'refs')
-SKIN = os.path.join(ROOT, 'assets', 'skin')
-ICON16 = os.path.join(ROOT, 'assets', 'icon-candidates', 'v2', 'ref16')
+REF = os.path.join(HERE, '..', '.cache', 'refs')                 # 皮肤裁出来的头像参照，临时文件，不进仓库
+HEIWA = os.environ.get('HEIWA')
 
-# 项目方图标的 51 色 + 蒸汽波那几样（粉、薰衣草、青、柠檬黄）
-PAL = json.load(open(os.path.join(ROOT, 'assets', 'icon-candidates', 'tools', 'palette.json'))) + \
+
+def heiwa(*parts):
+    if not HEIWA:
+        sys.exit('这个任务的画风参照在 heiwabouken 仓库里：HEIWA=/path/to/heiwabouken PIXELLAB_API_KEY=dummy python3 -I gen.py ' +
+                 ' '.join(sys.argv[1:]))
+    return os.path.join(HEIWA, 'assets', *parts)
+
+
+# 项目方图标的 51 色（palette.json，从 heiwabouken 的 icon-candidates/tools 抄过来的）+ 蒸汽波那几样（粉、薰衣草、青、柠檬黄）
+PAL = json.load(open(os.path.join(HERE, 'palette.json'))) + \
     ['#ff9de2', '#c5a3ff', '#8ff5ff', '#fff3a1', '#ff71ce', '#7a5cff', '#4fd1c5', '#ffffff']
 
 ICON_STYLE = ('tiny 12x12 inventory icon hand-drawn in Aseprite: 1px dark plum outline (#2f2338) around every shape, '
@@ -89,7 +96,7 @@ def heads_refs():
     out = []
     os.makedirs(os.path.join(REF, 'head32'), exist_ok=True)
     for n in MASCOT_REFS:
-        im = Image.open(os.path.join(SKIN, n + '.png')).convert('RGBA')
+        im = Image.open(heiwa('skin', n + '.png')).convert('RGBA')
         x0 = (im.width - 32) // 2
         p = os.path.join(REF, 'head32', n + '.png')
         im.crop((x0, 4, x0 + 32, 36)).save(p)
@@ -97,28 +104,34 @@ def heads_refs():
     return out
 
 
-def jobs():
+def jobs(want):
     J = {}
     for k, items in ICONS.items():
+        if k not in want:
+            continue
         J[k] = ('/generate-with-style-v2', {
             'description': several(items),
-            'style_images': [pl.img(os.path.join(ICON16, r + '.png')) for r in ICON_REFS],
+            'style_images': [pl.img(heiwa('icon-candidates', 'v2', 'ref16', r + '.png')) for r in ICON_REFS],
             'style_description': ICON_STYLE, 'no_background': True,
             'target_palette': {'colors': PAL, 'name': 'pastel vaporwave icons', 'max_colors': 8}})
     for k, desc in MASCOT.items():
+        if k not in want:
+            continue
         J[k] = ('/generate-with-style-v2', {
             'description': desc,
-            'style_images': [pl.img(os.path.join(SKIN, r + '.png')) for r in MASCOT_REFS],
+            'style_images': [pl.img(heiwa('skin', r + '.png')) for r in MASCOT_REFS],
             'style_description': CHAR_STYLE, 'no_background': True})
     hr = None
     for k, items in HEADS.items():
+        if k not in want:
+            continue
         hr = hr or heads_refs()
         J[k] = ('/generate-with-style-v2', {
             'description': several(items),
             'style_images': [pl.img(p) for p in hr],
             'style_description': HEAD_STYLE, 'no_background': True})
     for k, desc in EDITS.items():
-        if all(os.path.exists(os.path.join(RAW, b + '.png')) for b in EDIT_BASES):
+        if k in want and all(os.path.exists(os.path.join(RAW, b + '.png')) for b in EDIT_BASES):
             J[k] = ('/edit-images-v2', {
                 'method': 'edit_with_text', 'description': desc, 'no_background': True,
                 'image_size': {'width': 64, 'height': 64},
@@ -127,8 +140,9 @@ def jobs():
 
 
 def main(names):
-    J = jobs()
-    todo = [k for k in (names or J) if not (os.path.isdir(os.path.join(RAW, k)) and os.listdir(os.path.join(RAW, k)))]
+    every = [*ICONS, *MASCOT, *HEADS, *EDITS]
+    todo = [k for k in (names or every) if not (os.path.isdir(os.path.join(RAW, k)) and os.listdir(os.path.join(RAW, k)))]
+    J = jobs(set(todo))
     print('todo', todo)
     with ThreadPoolExecutor(4) as ex:            # 同时最多 4 个后台任务
         for k, n in zip(todo, ex.map(lambda k: pl.run(J[k][0], J[k][1], os.path.join(RAW, k), k), todo)):

@@ -3,7 +3,7 @@
 单文件网页游戏：`index.html` 双击就能玩，手机竖屏 / 横屏、电脑都排好了。没有依赖、没有后端、不联网也能跑
 （像素字体、图集都嵌在页面里）。
 
-和 `game.html`（和平物语）是两个独立的东西，互不引用。
+2026-12-10 从 heiwabouken 仓库的 `stock-sim/` 搬过来，提交历史一起搬了。
 
 ## 怎么玩
 
@@ -32,11 +32,11 @@
 ### 素材是怎么来的
 
 全部像素图（32 个 16×16 图标、6 个 32×32 对手头像、12 种表情的 64×64 桌宠）是 PixelLab 生成的，
-风格参照是仓库里项目方自己画的图标和皮肤（`assets/icon-candidates/v2/ref16/`、皮肤立绘裁的头像 `stock-sim/assets/refs/`），
+风格参照是项目方另一个游戏里自己画的图标和皮肤（在 heiwabouken 私有仓库里，没有搬进这个公开仓库；重跑那几样要 `HEIWA=那个仓库的路径`），
 调色板锁项目方那 51 色 + 8 个蒸汽波色。桌宠的哭 / 吓 / 担心 / 困四种表情是在同一张图上「只改脸」（edit-images），身子一模一样，换表情不跳。
 
 ```bash
-cd stock-sim/assets/tools
+cd assets/tools
 PIXELLAB_API_KEY=dummy python3 -I gen.py [任务名…]   # 生成候选到 raw/<任务名>/（已经有图的任务跳过，不重复花额度）
 python3 -I sheet.py <任务名> 4                      # 候选拼成一张对照图 raw/<任务名>.sheet.png
 python3 -I build.py                                 # 挑中的图（只在 build.py 的 ICONS / HEADS / MASCOT 三张表里）拼图集，写进 index.html
@@ -89,7 +89,7 @@ python3 -I font.py --check                          # 只核对
 ## 测试
 
 ```bash
-NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node stock-sim/tests/smoke.js
+NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node tests/smoke.js
 ```
 
 冒烟门，任何一条不过就退出码 1（`SIM_FILE=别的副本` 可以拿改坏的页面验它会不会红）：

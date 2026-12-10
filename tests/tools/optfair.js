@@ -1,6 +1,6 @@
 // 报数工具（不是门）：期权定价公不公道。按收盘卖价买入、持有到期，到期价值 ÷ 权利金 的平均值。
 // >1 说明期权整体偏便宜（买方躺赢），<1 是卖方收保险费。v0.1 校准后：个股平值 ≈0.98、虚值认购 ≈0.95、虚值认沽 ≈0.75；指数平值 ≈1.03。
-// 跑法：NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node stock-sim/tests/tools/optfair.js [每个时代几局，默认 12]
+// 跑法：NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node tests/tools/optfair.js [每个时代几局，默认 12]
 const {chromium}=require('playwright');const path=require('path');
 const FILE='file://'+(process.env.SIM_FILE?path.resolve(process.env.SIM_FILE):path.resolve(__dirname,'..','..','index.html'));
 const SEEDS=+process.argv[2]||12;

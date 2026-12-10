@@ -1,6 +1,6 @@
 // 报数工具：持有 h 天的真实涨跌方差 ÷ 按当天隐含波动率外推的方差（ivS，不含期限修正和财报溢价）。
 // 新闻带来的漂移会连着走好几天，所以 h 越长比值越大；ivAt 里的期限修正 1+.72(1−e^(−天数/6)) 就是照这张表拟合的。
-// 跑法：NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node stock-sim/tests/tools/ivhorizon.js
+// 跑法：NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node tests/tools/ivhorizon.js
 const {chromium}=require('playwright');const path=require('path');
 const FILE='file://'+(process.env.SIM_FILE?path.resolve(process.env.SIM_FILE):path.resolve(__dirname,'..','..','index.html'));
 (async()=>{const b=await chromium.launch();const p=await b.newPage();await p.goto(FILE);await p.waitForTimeout(300);

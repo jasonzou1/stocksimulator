@@ -1,5 +1,5 @@
 // 报数工具：五位同场对手一百天后的收益分布（十个时代 × 30 局）。梭哈阿强应该大多数局亏光、偶尔翻几倍，而不是动辄几千倍。
-// 跑法：NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node stock-sim/tests/tools/rivals.js
+// 跑法：NODE_PATH=/opt/node22/lib/node_modules /opt/node22/bin/node tests/tools/rivals.js
 const {chromium}=require('playwright');const path=require('path');
 const FILE='file://'+(process.env.SIM_FILE?path.resolve(process.env.SIM_FILE):path.resolve(__dirname,'..','..','index.html'));
 (async()=>{const b=await chromium.launch();const p=await b.newPage();await p.goto(FILE);await p.waitForTimeout(300);
