@@ -4,7 +4,7 @@
 #
 # 跑法（在仓库根目录）：
 #   python3 tests/tools/mutants.py              # 全部
-#   python3 tests/tools/mutants.py orders       # 一批（base / grade / orders / rogue / client / shop / sec）
+#   python3 tests/tools/mutants.py orders       # 一批（base / grade / orders / rogue / client / shop / sec / meta）
 #   python3 tests/tools/mutants.py lmtpx gap    # 按名字挑
 # 环境变量：NODE（node 可执行文件，默认 node）、NODE_PATH（playwright 所在的 node_modules）、JOBS（并行几个，默认 4）。
 # 四个一起跑时电脑慢，门里点按钮偶尔会超时；报 BAD 的那几个单独再跑一遍再下结论。
@@ -77,7 +77,7 @@ add('rogue', 'tipdir', ("a=Math.abs(n.j),dir=Math.sign(n.j);", "a=Math.abs(n.j),
 add('rogue', 'rrcost', ("else G.stars--;", "else 0;"), '换一批')
 add('rogue', 'rrfree', ("const wk=UI.offerWk,free=G.perks.network&&!G.rrFree[wk];", "const wk=UI.offerWk,free=false;"), '换一批')
 add('rogue', 'raritywt', ("RAR_W={1:6,2:3,3:1}", "RAR_W={1:1,2:1,3:1}"), '传说远比普通少见')
-add('rogue', 'owned', ("let pool=PERKS.filter(p=>!G.perks[p.id]);", "let pool=PERKS.slice();"), '不给已有的')
+add('rogue', 'owned', ("let pool=PERKS.filter(p=>!G.perks[p.id]&&!locked('perk',p.id));", "let pool=PERKS.filter(p=>!locked('perk',p.id));"), '不给已有的')
 add('rogue', 'mole', ("if(id==='mole')G.intel+=2;", "if(id==='mole')G.intel+=1;"), '线人')
 add('rogue', 'gamblerfail', ("else if(G.perks.gambler)st=-1;", ""), '对赌协议：没完成')
 add('rogue', 'contrarian', ("if(G.perks.contrarian&&CONTRA_MIS.includes(m.id))st++;", ""), '逆向投资者')
@@ -102,7 +102,7 @@ add('client', 'panic', ("if(exw<FLOW.panic){x-=FLOW.panicOut;", "if(false){x-=FL
 add('client', 'inmax', ("inMax:.05", "inMax:.08"), '客户进出的规则 #1')
 add('client', 'gradeaum', ("const res={fin,ret:fin/START_CASH-1,nav:pf/START_CASH-1,", "const res={fin,ret:pf/START_CASH-1,nav:pf/START_CASH-1,"), '代客理财的对账单')
 add('client', 'series', (" const eq=perfEq();G.eq[d]=eq;G.idx[d]=at(M.N,d,T);", " const eq=equity();G.eq[d]=eq;G.idx[d]=at(M.N,d,T);"), '净值口径')
-add('client', 'modetoggle', ("case'setmode':if(G&&!G.opened){G.client=ds.k==='client'?1:0;", "case'setmode':if(G&&!G.opened){"), '切到代客理财')
+add('client', 'modetoggle', ("case'setmode':if(G&&!G.opened&&G.origin!=='heir'){G.client=ds.k==='client'?1:0;", "case'setmode':if(G&&!G.opened&&G.origin!=='heir'){"), '切到代客理财')
 add('client', 'aumrec', ("\n G.aum[d]=equity();", ""), '规模')
 add('client', 'statement', ("ln('期末规模',usd(res.fin)", "ln('期末资产',usd(res.fin)"), '代客理财的对账单')
 
@@ -143,7 +143,7 @@ add('shop', 'bottick', ("if(G.bot&&G.bot.on&&G.tick%BOT_EVERY===0)botStep();", "
 add('shop', 'stmt', ("${G.shop&&G.shop.spent?ln('商场消费',usd(G.shop.spent,0)):''}", ""), '商场消费')
 
 # ---- sec：证交会（抢跑算关注、周五来信 / 立案、问询函、和解 / 打官司 / 禁入） ----
-add('sec', 'secopen', ("G.intel--;G.intelLog.push(tip);return tip}", "G.intel--;G.heat++;G.intelLog.push(tip);return tip}"), '拆开内幕不加关注')
+add('sec', 'secopen', ("G.intel--;G.intelLog.push(tip);metaStat('tips',1);return tip}", "G.intel--;G.heat++;G.intelLog.push(tip);metaStat('tips',1);return tip}"), '拆开内幕不加关注')
 add('sec', 'secsize', ("size:[[.03,1],[.1,2],[.25,3]]", "size:[[.03,1],[.1,1],[.25,1]]"), '抢跑：仓位到总资产')
 add('sec', 'secfloor', ("size:[[.03,1],[.1,2],[.25,3]]", "size:[[.01,1],[.1,2],[.25,3]]"), '抢跑：仓位到总资产')
 add('sec', 'secopt', ("if(h&&opt)h+=SEC.opt;", ""), '加的仓里有期权再 +1')
@@ -174,6 +174,38 @@ add('sec', 'secclean', ("if(G.sec.recs.length+G.sec.done.length>=3&&!G.sec.n.cas
 add('sec', 'sectag', ('(G.heat>0?`<span class="tag sec${secLv(G.heat)}">证交会 ${G.heat}</span> `:\'\')+', ''), '风控条上挂')
 add('sec', 'secpick', (" case'picksec':if(G&&G.secPend){const m=applySec(+ds.k);", " case'picksecx':if(G&&G.secPend){const m=applySec(+ds.k);"), ('问询函的窗', '立案的窗'))
 add('sec', 'secchain', ("else if(G.secPend)queueModal(showSec);", ""), '真打到周五收盘')
+
+# ---- meta：局外养成（锁、经历、声望、职级、老存档、出身、履历） ----
+add('meta', 'mperk', ("let pool=PERKS.filter(p=>!G.perks[p.id]&&!locked('perk',p.id));", "let pool=PERKS.filter(p=>!G.perks[p.id]);"), '新存档')
+add('meta', 'mev', ("return R.pick(EVENTS.filter(e=>!locked('ev',e.id)))}", "return R.pick(EVENTS)}"), '新存档')
+add('meta', 'mdaily', ("function locked(k,id){if(G&&G.daily)return false;", "function locked(k,id){"), '新存档')
+add('meta', 'mfall', ("FALL={perk:3,org:2}", "FALL={perk:0,org:2}"), '新存档')
+add('meta', 'mtips', ("G.intelLog.push(tip);metaStat('tips',1);return tip}", "G.intelLog.push(tip);return tip}"), '拆 5 张内幕')
+add('meta', 'munl', ("if(G)(G.unl=G.unl||[]).push(n);", ""), ('拆 5 张内幕', '连续完成 4 周'))
+add('meta', 'mstops', ("  if(r&&r.ok&&o.type==='stp')metaStat('stops',1);\n", ""), '止损单成交')
+add('meta', 'mliqs', ("let n=0;metaStat('liqs',1);", "let n=0;"), '止损单成交')
+add('meta', 'mswans', ("if(n.swan)metaStat('swans',1)}}", "}}"), '止损单成交')
+add('meta', 'mstreak', ("G.misStreak=ok?(G.misStreak||0)+1:0;", "G.misStreak=ok?1:0;"), '连续完成 4 周')
+add('meta', 'mgain', ("(REP.grade[res.g]||0)+(res.stars||0)*REP.star+res.got.length*REP.ach)*(res.client?REP.client:1));\n m.rep+=gain", "(REP.grade[res.g]||0)+res.got.length*REP.ach)*(res.client?REP.client:1));\n m.rep+=gain"), '结算：声望')
+add('meta', 'mclient', ("+res.got.length*REP.ach)*(res.client?REP.client:1));\n m.rep+=gain", "+res.got.length*REP.ach));\n m.rep+=gain"), '结算：声望')
+add('meta', 'mopt', ("m.st.optBest=Math.max(m.st.optBest,res.optPnl||0);", ""), '结算：声望')
+add('meta', 'mups', ("const ups=[];for(let j=r0+1;j<=r1;j++)ups.push(", "const ups=[];for(let j=r0+1;j<r0;j++)ups.push("), '升职')
+add('meta', 'mbf', ("m.rep+=Object.keys(ach).length*REP.ach;if(ach.liq)m.st.liqs=1;return m}", "if(ach.liq)m.st.liqs=1;return m}"), '老存档')
+add('meta', 'mbfclient', ("m.rep+=Math.round(((REP.grade[r.g]||0)+(r.stars||0)*REP.star)*(r.client?REP.client:1));", "m.rep+=Math.round((REP.grade[r.g]||0)+(r.stars||0)*REP.star);"), '老存档')
+add('meta', 'mrank', ("const ORG_RANK=1,", "const ORG_RANK=0,"), '出身：交易员起')
+add('meta', 'mretail', ("return[ORIGINS[0],...R.shuffle(pool.slice()).slice(0,2)]}", "return R.shuffle([ORIGINS[0],...pool]).slice(0,3)}"), '出身：交易员起')
+add('meta', 'mperks', (" for(const id of o.perks)gainPerk(id);\n", ""), ('出身', '开局窗'))
+add('meta', 'monce', ("if(!o||G.orgDone)return;G.orgDone=1;", "if(!o)return;G.orgDone=1;"), '出身：散户什么都不带')
+add('meta', 'manalyst', (" if(o.id==='analyst'){G.intel+=1;G.heat=Math.max(G.heat,1)}\n", ""), '出身：散户什么都不带')
+add('meta', 'mheirstars', (" if(o.id==='heir')addStars(HEIR_STARS)}", "}"), '出身：富二代')
+add('meta', 'mfee', ("M.era.com*(G&&G.origin==='optdesk'?ORG_FEE:1)", "M.era.com"), '出身：期权自营员')
+add('meta', 'mmacro', (" if(u!==undefined&&u<M.N&&G.origin==='macro')return'宏观对冲只做指数：个股和个股期权不碰';\n", ""), '出身：宏观对冲')
+add('meta', 'mheirdd', ("const flowOutDD=()=>FLOW.outDD*(G&&G.origin==='heir'?HEIR_DD:1);", "const flowOutDD=()=>FLOW.outDD;"), '出身：富二代')
+add('meta', 'mheirui', ("G.client=heir?1:SET.mode==='client'?1:0;", "G.client=SET.mode==='client'?1:0;"), '开局窗：出身三个钮')
+add('meta', 'mapply', ("setMission(UI.offer[0].id);applyOrigin();openDay(1);", "setMission(UI.offer[0].id);openDay(1);"), '开局窗：选了')
+add('meta', 'mstmt', ("${res.meta?ln('声望',", "${0?ln('声望',"), '结算：声望')
+add('meta', 'mgold', ("<div class=\"stmt${res.meta&&res.meta.r1>=LEGEND?' gold':''}\">", "<div class=\"stmt\">"), '传奇')
+add('meta', 'mcareer', ("\n case'career':careerBox();break;", ""), '履历窗')
 
 src = open(SRC, encoding='utf-8').read()
 OUT = tempfile.mkdtemp(prefix='mutants-')

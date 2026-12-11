@@ -11,6 +11,9 @@ let closeAll=async()=>{};
  const errs=[];p.on('pageerror',e=>errs.push(e.message+' @ '+(e.stack||'').split('\n')[1]));p.on('console',m=>{if(m.type()==='error')errs.push('console: '+m.text())});
  closeAll=async()=>{for(let k=0;k<8;k++){await p.waitForTimeout(30);if(!await p.isVisible('#modal.on'))return;await p.click('#modal .wt [data-act=mclose]')}};
  await p.goto(FILE);await p.waitForTimeout(400);
+ // 局外养成：别的门都按「全解锁」量（不然新存档的技能池、事件池小了，播种的随机数错开，现有的门会莫名其妙地变）；㉘ 自己摆新存档量锁
+ const FULL={v:1,rep:2500,runs:0,st:{stops:99,tips:99,liqs:9,streak:9,swans:99,optBest:1e9,aumBest:9}};
+ await p.evaluate(f=>localStorage.setItem('bri-meta-v1',JSON.stringify(f)),FULL);
  // ㉒ 速度：四档，0.5× 在最前面、比 1× 慢一倍；老设置里存的速度档往后挪一格（原来存的 0 是 1×，读进来还是 1×）
  await p.evaluate(()=>localStorage.setItem('bri-set-v1',JSON.stringify({speed:0,cn:false})));await p.reload();await p.waitForTimeout(300);
  {const sp=await p.evaluate(()=>({names:__bri.SPEEDS.map(s=>s.n),ms:__bri.SPEEDS.map(s=>s.ms),cur:__bri.SET.speed}));
@@ -529,6 +532,76 @@ let closeAll=async()=>{};
   const cool=await p.evaluate(()=>{const B=__bri,G=B.G;let g=0;do{B.skipToClose();document.getElementById('modal').classList.remove('on')}while(!(!G.closed&&B.dOf(G.day+1).wk!==B.dOf(G.day).wk)&&g++<20);
    G.heat=2;B.skipToClose();return G.heat});
   ok(cool===1,'真打到周五收盘：一整周没抢跑，关注 2 → 1（'+cool+'）');await closeAll()}
+ // ㉘ 局外养成。新存档：技能池 11 个（锁 5 个）、事件 4 件，今日挑战全开；经历走真入口记进去（拆内幕、止损成交、强平、黑天鹅、连续完成任务），
+ //    跨过门槛当场解锁；结算按评级 + 星星 + 新成就（代客理财 ×1.2）给声望、升职；老存档按战绩补声望；交易员起开局选出身（散户一直在、种子定另外两个），
+ //    四个出身的开局效果和代价；履历窗；传奇对账单金边
+ {await closeAll();
+  const mt=await p.evaluate(()=>{const B=__bri,o={};B.SET.pauseMajor=false;B.SET.events=true;const FULL=localStorage.getItem(B.K_META);localStorage.removeItem(B.K_META);
+   const recs=localStorage.getItem('bri-rec-v1'),achs=localStorage.getItem('bri-ach-v1');localStorage.removeItem('bri-rec-v1');localStorage.removeItem('bri-ach-v1');let G;
+   const fresh=(s,daily)=>{B.startGame(s,'consumer','normal',!!daily);document.getElementById('modal').classList.remove('on');B.setMission('cash');B.openDay(1);G=B.G;return G};
+   const pool=()=>{const seen=new Set(),ev=new Set();for(let s=1;s<=40;s++){fresh(s);for(let k=0;k<6;k++){G.stars=k;for(const pk of B.perkOffer())seen.add(pk.id)}for(let w=0;w<20;w++){const e=B.eventFor(B.dOf(1).wk+w);if(e)ev.add(e.id)}}return{perks:seen.size,locked:[...seen].filter(id=>B.UNL.some(u=>u.k==='perk'&&u.id===id)).length,evs:[...ev].sort().join()}};
+   o.p0=pool();fresh(77,true);{const ds=new Set();for(let k=0;k<40;k++){G.stars=k;G.seed=k;for(const pk of B.perkOffer())ds.add(pk.id)}o.daily=ds.size}
+   o.oc0=(fresh(78),B.originChoices().length);
+   // 经历：真入口
+   fresh(80);G.intel=5;for(let k=0;k<5;k++)B.openIntel();o.tips=B.metaGet().st.tips;o.unl1=G.unl.join();
+   fresh(81);{let i=0;while(B.stHalted(i))i++;B.buyStock(i,10);G.orders.push({k:'s',i,side:-1,q:10,type:'stp',px:B.spot(i)*2,ro:1,id:++G.oseq,d0:G.day});B.checkOrders(false);o.stops=B.metaGet().st.stops}
+   fresh(82);{const fe=B.listedFut()[0];while(B.tradeFut(fe,1).ok);G.cash-=G.cash*.9;B.step();o.liqs=B.metaGet().st.liqs;o.liqd=G.liqs}
+   {let sw=null;for(let s=1;s<400&&!sw;s++){B.startGame(s*31+7,'crisis','normal',false);document.getElementById('modal').classList.remove('on');const w=B.M.swans.find(x=>!x.white&&x.d<=20);if(w)sw={s:s*31+7,d:w.d}}
+    if(sw){fresh(sw.s);const s0=B.metaGet().st.swans;let g=0;while(G.day<=sw.d&&g++<60){B.skipToClose();document.getElementById('modal').classList.remove('on')}o.swans=B.metaGet().st.swans-s0}else o.swans='没找到'}
+   fresh(83);{let g=0;const s0=B.metaGet().st.streak;while(G.misLog.length<4&&g++<80){if(!G.wm)B.setMission('cash');B.skipToClose();document.getElementById('modal').classList.remove('on')}o.streak=B.metaGet().st.streak;o.mis=G.misLog.map(x=>x.ok?1:0).join('');o.unl2=G.unl.join()}
+   // 结算：声望
+   const end=(s,client,stars,opt)=>{fresh(s);G.client=client;G.stars=stars;if(opt)G.trades.push({k:'opt',d:1,desc:'x',amt:0,pnl:opt,oo:1});B.endGame();const r=G.result;
+    return{g:r.g,stars,got:r.got.length,gain:r.meta.gain,want:Math.round((B.REP.grade[r.g]+stars*B.REP.star+r.got.length*B.REP.ach)*(client?B.REP.client:1)),r1:r.meta.r1,ups:r.meta.ups.join('|'),line:/声望\s*\+\d+/.test(document.getElementById('end-body').textContent),gold:!!document.querySelector('#end-body .stmt.gold'),optBest:B.metaGet().st.optBest}};
+   o.e1=end(90,0,7,250000);o.e2=end(91,1,3);
+   {const m=B.metaGet();m.rep=B.RANKS[1].rep-5;localStorage.setItem(B.K_META,JSON.stringify(m))}o.e3=end(92,0,9);
+   {const m=B.metaGet();m.rep=B.RANKS[4].rep;localStorage.setItem(B.K_META,JSON.stringify(m))}o.e4=end(93,0,0);
+   // 老存档补声望
+   localStorage.removeItem(B.K_META);localStorage.setItem('bri-rec-v1',JSON.stringify([{g:'A',stars:5,client:0},{g:'C',stars:2,client:1,ret:.3}]));localStorage.setItem('bri-ach-v1',JSON.stringify({first:1,liq:1}));
+   {const m=B.metaGet();o.bf={rep:m.rep,want:(25+5)+Math.round((12+2)*1.2)+2*15,liqs:m.st.liqs,aum:m.st.aumBest,runs:m.runs}}
+   // 出身
+   {const m=B.metaNew();m.rep=B.RANKS[1].rep;m.st.tips=99;m.st.optBest=1e9;m.st.swans=99;m.st.aumBest=9;localStorage.setItem(B.K_META,JSON.stringify(m))}
+   B.startGame(4321,'consumer','normal',false);G=B.G;const c1=B.originChoices().map(x=>x.id),c2=B.originChoices().map(x=>x.id);o.oc={c1:c1.join(),same:c1.join()===c2.join(),first:c1[0],n:c1.length,daily:(B.startGame(4321,'consumer','normal',true),B.originChoices().length)};
+   {const m=B.metaNew();m.rep=B.RANKS[1].rep;localStorage.setItem(B.K_META,JSON.stringify(m))}B.startGame(4321,'consumer','normal',false);o.oc.none=B.originChoices().length;
+   {const m=B.metaNew();m.rep=B.RANKS[2].rep;localStorage.setItem(B.K_META,JSON.stringify(m))}B.startGame(4321,'consumer','normal',false);o.oc.fall=B.originChoices().length;
+   {const m=B.metaNew();m.st.tips=99;m.st.swans=99;localStorage.setItem(B.K_META,JSON.stringify(m))}B.startGame(4321,'consumer','normal',false);o.oc.r0=B.originChoices().length;
+   const org=id=>{B.startGame(4321,'consumer','normal',false);G=B.G;G.origin=id;if(id==='heir')G.client=1;document.getElementById('modal').classList.remove('on');B.setMission('cash');B.applyOrigin();B.applyOrigin();B.openDay(1);const e=B.listedOpt()[0];
+    return{perks:Object.keys(G.perks).sort().join(),intel:G.intel,heat:G.heat,stars:G.stars,client:G.client,fee:B.stockFee(10000,false),od:B.flowOutDD(),stk:B.buyStock(0,10).ok,etf:B.buyStock(B.M.E,10).ok,
+     iopt:B.tradeOpt(B.M.N,'C',B.strikesFor(B.M.N).atm,e,1).ok,sopt:B.tradeOpt(0,'C',B.strikesFor(0).atm,e,1).ok}};
+   for(const id of['retail','analyst','optdesk','macro','heir'])o[id]=org(id);
+   localStorage.setItem(B.K_META,JSON.stringify(Object.assign(B.metaNew(),{rep:B.RANKS[1].rep,st:{tips:99,stops:0,liqs:0,streak:0,swans:99,optBest:1e9,aumBest:9}})));
+   o.FULL=FULL;if(recs)localStorage.setItem('bri-rec-v1',recs);if(achs)localStorage.setItem('bri-ach-v1',achs);return o});
+  ok(mt.p0.perks===11&&mt.p0.locked===0&&mt.p0.evs==='dinner,mentor,server,tv'&&mt.daily===16&&mt.oc0===0,'新存档：技能池 11 个（锁着的 5 个一个都不出）、事件 4 件、没有出身；今日挑战技能全开 '+JSON.stringify([mt.p0,mt.daily,mt.oc0]));
+  ok(mt.tips===5&&/前分析师/.test(mt.unl1),'经历：拆 5 张内幕记下来，跨过门槛当场解锁出身「前分析师」 '+mt.tips+' '+mt.unl1);
+  ok(mt.stops===1&&mt.liqs===1&&mt.liqd===1&&mt.swans>=1,'经历：止损单成交、被强平、经历黑天鹅都记下来 '+JSON.stringify([mt.stops,mt.liqs,mt.swans]));
+  ok(mt.streak>=4&&mt.mis==='1111'&&/对赌协议/.test(mt.unl2),'经历：周任务连续完成 4 周，解锁技能「对赌协议」 '+JSON.stringify([mt.streak,mt.mis,mt.unl2]));
+  ok(mt.e1.gain===mt.e1.want&&mt.e1.line&&mt.e1.optBest>=250000&&mt.e2.gain===mt.e2.want,'结算：声望 = 评级 + 星星 + 新成就 ×15（代客理财 ×1.2），一局里期权赚的记下来 '+JSON.stringify([mt.e1,mt.e2]));
+  ok(mt.e3.r1===1&&/交易员/.test(mt.e3.ups)&&/出身/.test(mt.e3.ups),'升职：跨过 150 升到交易员，列出这一级给什么 '+JSON.stringify(mt.e3));
+  ok(mt.e4.gold&&!mt.e1.gold,'传奇：对账单金边');
+  ok(mt.bf.rep===mt.bf.want&&mt.bf.liqs===1&&mt.bf.aum===.3&&mt.bf.runs===2,'老存档按战绩补声望 '+JSON.stringify(mt.bf));
+  ok(mt.oc.n===3&&mt.oc.first==='retail'&&mt.oc.same&&mt.oc.daily===0&&mt.oc.none===0&&mt.oc.fall===3&&mt.oc.r0===0,'出身：交易员起三选一，散户一直在，种子定另外两个；今日挑战没有；没解锁就没有；实习生解锁了也不给；基金经理全部给 '+JSON.stringify(mt.oc));
+  ok(mt.retail.perks===''&&mt.retail.fee*2===mt.optdesk.fee&&mt.analyst.perks==='tip'&&mt.analyst.intel===1&&mt.analyst.heat===1,'出身：散户什么都不带；前分析师带研究所的朋友、一张内幕、关注 1 '+JSON.stringify([mt.retail,mt.analyst]));
+  ok(mt.optdesk.perks==='mm,optpro'&&mt.optdesk.fee===mt.retail.fee*2,'出身：期权自营员带期权专精、做市商的朋友，股票佣金翻倍 '+JSON.stringify(mt.optdesk));
+  ok(mt.macro.perks==='radar'&&!mt.macro.stk&&mt.macro.etf&&mt.macro.iopt&&!mt.macro.sopt,'出身：宏观对冲带天鹅雷达，个股和个股期权不碰、ETF 和指数期权照常 '+JSON.stringify(mt.macro));
+  ok(mt.heir.perks==='mole'&&mt.heir.intel===2&&mt.heir.stars===2&&mt.heir.client===1&&Math.abs(mt.heir.od-mt.retail.od/2)<1e-12,'出身：富二代带线人和 2 颗星，代客理财，客户回撤一半就撤 '+JSON.stringify(mt.heir));
+  // 界面：开局窗的出身一排、富二代锁住代客理财；履历窗
+  await closeAll();await p.evaluate(()=>{__bri.startGame(4321,'consumer','normal',false)});await p.waitForSelector('#modal.on');
+  const n0=await p.$$eval('#org-seg button',a=>a.length);await p.click('#org-seg [data-k=heir]').catch(()=>{});
+  const h=await p.evaluate(()=>({client:__bri.G.client,dis:[...document.querySelectorAll('#mode-seg button')].every(b=>b.disabled),note:document.getElementById('org-note').textContent}));
+  await p.click('#org-seg [data-k=retail]');const r=await p.evaluate(()=>({client:__bri.G.client,dis:[...document.querySelectorAll('#mode-seg button')].some(b=>b.disabled)}));
+  ok(n0===3&&h.client===1&&h.dis&&/线人/.test(h.note)&&r.client===0&&!r.dis,'开局窗：出身三个钮；选富二代锁成代客理财，换回散户就放开 '+JSON.stringify([n0,h,r]));
+  const pk=await p.$eval('#org-seg button:nth-child(2)',e=>e.dataset.k);await p.click('#org-seg button:nth-child(2)');await p.click('#modal .misc');await closeAll();
+  const og=await p.evaluate(()=>({o:__bri.G.origin,done:__bri.G.orgDone,perks:Object.keys(__bri.G.perks).length,opened:__bri.G.opened}));
+  ok(og.o===pk&&og.done===1&&og.perks>0&&og.opened,'开局窗：选了「'+pk+'」挑了任务就开盘，出身的技能到手 '+JSON.stringify(og));
+  await p.evaluate(()=>__bri.initTitle());await p.click('.dico[data-act=career]');const cbOpen=await p.waitForSelector('#modal.on',{timeout:3000}).then(()=>1).catch(()=>0);
+  const cb=cbOpen?await p.evaluate(()=>({t:document.querySelector('#modal .wt').textContent,b:document.querySelector('#modal .wb').textContent})):{t:'（点桌面上的履历.exe 没打开窗口）',b:''};
+  ok(/履历/.test(cb.t)&&/交易员/.test(cb.b)&&/止损单累计成交 10 次/.test(cb.b)&&/离「基金经理」还差/.test(cb.b),'履历窗：职级、声望、差多少升下一级、锁着的东西写着怎么解锁 '+cb.b.slice(0,80));
+  await closeAll();
+  // 手机横屏（宽但矮）的桌面：每个图标都在任务栏上面（原来四行图标后两行被任务栏挡住）
+  await p.setViewportSize({width:844,height:390});await p.waitForTimeout(150);
+  const ld=await p.evaluate(()=>{const tray=document.querySelector('.tray').getBoundingClientRect().top;return[...document.querySelectorAll('.dico')].filter(e=>e.offsetParent).map(e=>({t:e.textContent.trim(),b:Math.round(e.getBoundingClientRect().bottom)})).filter(x=>x.b>tray).map(x=>x.t)});
+  await p.setViewportSize({width:390,height:844});await p.waitForTimeout(150);
+  ok(!ld.length,'手机横屏的桌面：图标都在任务栏上面 '+ld.join(' '));
+  await p.evaluate(f=>localStorage.setItem('bri-meta-v1',f),mt.FULL)}
  // ㉓ 挂单。限价单盘中穿过按限价成交；止损单按触发那一根的价格成交；开盘跳空都按开盘价；
  //    平仓单在仓位没了时自动撤掉、不开反向仓位；暂停期间不触发、恢复那一刻按恢复价；价格挂错（限价买高于现价、止损卖高于现价）被拒；
  //    期货止损；期货合约到期，挂单一起撤掉。成交价写在成交记录的 px 上
